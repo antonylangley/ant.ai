@@ -77,9 +77,7 @@ function mockEvent(text) {
     description = "Inferred from your message. Edit before adding.";
   }
 
-  useEffect(() => {
-    loadConversations();
-  }, []);
+  
 
   return {
     title,
@@ -340,6 +338,25 @@ function App() {
     }
   }
 
+  useEffect(() => {
+    loadConversations();
+
+    const retry = window.setTimeout(() => {
+      loadConversations();
+    }, 750);
+
+    const onFocus = () => {
+      loadConversations();
+    };
+
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.clearTimeout(retry);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
   async function send(input) {
     const text = (typeof input === "string" ? input : draft).trim();
     if (!text) return;
@@ -580,6 +597,7 @@ function App() {
           conversations={conversations}
           activeConversationId={conversationId}
           onLoadConversation={loadConversation}
+          onRefreshConversations={loadConversations}
         />
       )}
 

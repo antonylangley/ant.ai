@@ -1438,10 +1438,27 @@ function ChatShell({
   conversations = [],
   activeConversationId = null,
   onLoadConversation,
+  onRefreshConversations,
 }) {
   const isEmpty = messages.length === 0;
   const isDeveloper = mode === "developer";
   const threadRef = useRef(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const recentConversations = conversations.slice(0, 8);
+
+  const activeConversation = conversations.find(c => c.id === activeConversationId);
+
+  const formatConversationDate = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+    });
+  };
   useEffect(() => {
     const el = threadRef.current; if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -1480,22 +1497,57 @@ function ChatShell({
             <Icon name="spark" size={14} />
             <span>{apiKeyConfigured ? "GPT connected" : "Connect GPT"}</span>
           </button>
-          <label className="model-picker history-picker">
-            <span>History</span>
-            <select
-              value={activeConversationId || ""}
-              onChange={e => {
-                if (e.target.value) onLoadConversation?.(e.target.value);
+          <div className="history-menu">
+            <button
+              className={`history-trigger ${historyOpen ? "open" : ""}`}
+              onClick={() => {
+                const next = !historyOpen;
+                setHistoryOpen(next);
+                if (next) onRefreshConversations?.();
               }}
             >
-              <option value="">Recent chats</option>
-              {conversations.map(convo => (
-                <option key={convo.id} value={convo.id}>
-                  {convo.title || "Untitled chat"}
-                </option>
-              ))}
-            </select>
-          </label>
+              <span className="history-kicker">History</span>
+              <span className="history-title">
+                {activeConversation?.title || "Recent chats"}
+              </span>
+              <span className="history-chevron">⌄</span>
+            </button>
+
+            {historyOpen && (
+              <div className="history-popover">
+                <div className="history-popover-head">
+                  <span>Recent chats</span>
+                  <button onClick={() => onRefreshConversations?.()}>Refresh</button>
+                </div>
+
+                {recentConversations.length ? (
+                  <div className="history-list">
+                    {recentConversations.map(convo => (
+                      <button
+                        key={convo.id}
+                        className={`history-item ${convo.id === activeConversationId ? "active" : ""}`}
+                        onClick={() => {
+                          onLoadConversation?.(convo.id);
+                          setHistoryOpen(false);
+                        }}
+                      >
+                        <span className="history-item-title">
+                          {convo.title || "Untitled chat"}
+                        </span>
+                        <span className="history-item-date">
+                          {formatConversationDate(convo.created_at)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="history-empty">
+                    No saved chats yet.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {!isEmpty && (
             <button className="chat-iconbtn" onClick={onNewChat} title="New chat">
