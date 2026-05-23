@@ -78,7 +78,7 @@ def list_memories():
         .table("memories")
         .select("id, fact, category, importance, created_at")
         .order("created_at", desc=True)
-        .limit(50)
+        .limit(100)
         .execute()
     )
 
@@ -121,6 +121,10 @@ def delete_all_documents():
 
 
 def delete_existing_document_by_filename(file_name: str):
+    """
+    Delete old copies of a document with the same filename.
+    Because document_chunks has ON DELETE CASCADE, related chunks are deleted too.
+    """
     supabase.table("documents").delete().eq("file_name", file_name).execute()
 
 
@@ -257,6 +261,23 @@ def format_memories(memories: list[dict]) -> str:
     ])
 
 
+def memory_exists_exact(fact: str) -> bool:
+    """
+    Prevents exact duplicate memories from being stored repeatedly.
+    Later we can upgrade this to semantic duplicate detection.
+    """
+    result = (
+        supabase
+        .table("memories")
+        .select("id")
+        .eq("fact", fact)
+        .limit(1)
+        .execute()
+    )
+
+    return bool(result.data)
+
+
 def generate_answer(
     user_message: str,
     recent_messages: list[dict],
@@ -327,6 +348,8 @@ def chat(req: ChatRequest):
     save_chat_message(conversation_id, "assistant", answer)
 
     extracted_memories = []
+    saved_memories = []
+    skipped_memories = []
 
     try:
         extracted_memories = extract_memories_from_exchange(req.message, answer)
@@ -336,15 +359,33 @@ def chat(req: ChatRequest):
             category = memory.get("category", "general")
             importance = int(memory.get("importance", 3))
 
-            if fact:
-                save_memory(
-                    fact=fact,
-                    category=category,
-                    importance=importance,
-                )
+            if not fact:
+                continue
 
-    except Exception:
-        extracted_memories = []
+            if memory_exists_exact(fact):
+                skipped_memories.append({
+                    "fact": fact,
+                    "reason": "duplicate_exact_match",
+                })
+                continue
+
+            save_memory(
+                fact=fact,
+                category=category,
+                importance=importance,
+            )
+
+            saved_memories.append({
+                "fact": fact,
+                "category": category,
+                "importance": importance,
+            })
+
+    except Exception as error:
+        skipped_memories.append({
+            "reason": "memory_extraction_or_save_failed",
+            "error": str(error),
+        })
 
     sources = [
         {
@@ -362,5 +403,6 @@ def chat(req: ChatRequest):
         "answer": answer,
         "sources": sources,
         "memories_used": memories,
-        "memories_saved": extracted_memories,
+        "memories_saved": saved_memories,
+        "memories_skipped": skipped_memories,
     }
