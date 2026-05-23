@@ -1435,6 +1435,9 @@ function ChatShell({
   onAddEvent,
   onEditEvent,
   onCancelEvent,
+  conversations = [],
+  activeConversationId = null,
+  onLoadConversation,
 }) {
   const isEmpty = messages.length === 0;
   const isDeveloper = mode === "developer";
@@ -1477,6 +1480,23 @@ function ChatShell({
             <Icon name="spark" size={14} />
             <span>{apiKeyConfigured ? "GPT connected" : "Connect GPT"}</span>
           </button>
+          <label className="model-picker history-picker">
+            <span>History</span>
+            <select
+              value={activeConversationId || ""}
+              onChange={e => {
+                if (e.target.value) onLoadConversation?.(e.target.value);
+              }}
+            >
+              <option value="">Recent chats</option>
+              {conversations.map(convo => (
+                <option key={convo.id} value={convo.id}>
+                  {convo.title || "Untitled chat"}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {!isEmpty && (
             <button className="chat-iconbtn" onClick={onNewChat} title="New chat">
               <Icon name="plus" size={14} />

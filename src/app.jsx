@@ -77,6 +77,10 @@ function mockEvent(text) {
     description = "Inferred from your message. Edit before adding.";
   }
 
+  useEffect(() => {
+    loadConversations();
+  }, []);
+
   return {
     title,
     start: t.toISOString(),
@@ -235,6 +239,7 @@ function App() {
   const [modelChoice, setModelChoice] = useState("balanced");
   const [messages, setMessages] = useState([]);
   const [conversationId, setConversationId] = useState(null);
+  const [conversations, setConversations] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
   const [addedEvents, setAddedEvents] = useState([]);
   const [calendarFocusDate, setCalendarFocusDate] = useState(null);
@@ -290,6 +295,51 @@ function App() {
     }
   }
 
+  async function loadConversations() {
+    try {
+      const res = await fetch(`${BACKEND_API_BASE}/conversations`);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || "Could not load conversations.");
+      }
+
+      setConversations(data.conversations || []);
+    } catch (err) {
+      console.error("Could not load conversations:", err);
+    }
+  }
+
+  async function loadConversation(conversationIdToLoad) {
+    if (!conversationIdToLoad) return;
+
+    try {
+      const res = await fetch(`${BACKEND_API_BASE}/conversations/${conversationIdToLoad}/messages`);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || "Could not load conversation messages.");
+      }
+
+      const loadedMessages = (data.messages || []).map(msg => ({
+        id: msg.id,
+        role: msg.role,
+        kind: "text",
+        content: msg.content,
+        time: new Date(msg.created_at).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+        }),
+      }));
+
+      setConversationId(data.conversation_id);
+      setMessages(loadedMessages);
+      setView("chat");
+    } catch (err) {
+      console.error("Could not load conversation:", err);
+    }
+  }
+
   async function send(input) {
     const text = (typeof input === "string" ? input : draft).trim();
     if (!text) return;
@@ -325,8 +375,6 @@ function App() {
     });
 
     try {
-      console.log("Starting fetch...");
-      
       const res = await fetch(`${BACKEND_API_BASE}/chat`, {
         method: "POST",
         headers: {
@@ -338,21 +386,14 @@ function App() {
         })
       });
 
-      console.log("Fetch response received. Status:", res.status, res.statusText);
-
-      const data = await res.json().catch((parseErr) => {
-        console.error("Failed to parse JSON response:", parseErr);
-        return {};
-      });
-
-      console.log("Parsed response data:", data);
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        console.error("Backend returned error status:", res.status);
-        throw new Error(data.detail || data.error || `Backend error: ${res.status}`);
+        throw new Error(data.detail || data.error || "Ant.AI backend request failed.");
       }
 
       setConversationId(data.conversation_id || null);
+      loadConversations();
 
       const rtime = new Date().toLocaleTimeString([], {
         hour: "numeric",
@@ -379,7 +420,6 @@ function App() {
       });
 
       console.error("Ant.AI backend chat error:", err);
-      console.error("Error stack:", err.stack);
 
       setMessages(prev => [
         ...prev,
@@ -537,6 +577,9 @@ function App() {
           onAddEvent={handleAddEvent}
           onEditEvent={handleEditEvent}
           onCancelEvent={handleCancelEvent}
+          conversations={conversations}
+          activeConversationId={conversationId}
+          onLoadConversation={loadConversation}
         />
       )}
 
