@@ -242,9 +242,11 @@ def format_chunks(chunks: list[dict]) -> str:
     sections = []
 
     for index, chunk in enumerate(chunks, start=1):
+        file_name = chunk.get("file_name") or chunk.get("title") or "unknown document"
+
         sections.append(
-            f"[Source {index} | similarity={chunk.get('similarity')} | "
-            f"rerank={chunk.get('rerank_score')}]\n"
+            f"[Source {index} | file={file_name} | similarity={chunk.get('similarity')} | "
+            f"rerank={chunk.get('rerank_score')} ]\n"
             f"{chunk['content']}"
         )
 
@@ -391,8 +393,10 @@ def chat(req: ChatRequest):
         {
             "chunk_id": chunk["id"],
             "document_id": chunk["document_id"],
+            "file_name": chunk.get("file_name") or chunk.get("title"),
             "similarity": chunk.get("similarity"),
             "rerank_score": chunk.get("rerank_score"),
+            "retrieval_type": chunk.get("retrieval_type", "vector"),
             "preview": chunk["content"][:220],
         }
         for chunk in chunks
