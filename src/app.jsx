@@ -90,6 +90,136 @@ function mockEvent(text) {
   };
 }
 
+function looksLikeCalendarCommand(text) {
+  const lower = text.toLowerCase();
+
+  return (
+    lower.includes("calendar") ||
+    lower.includes("schedule") ||
+    lower.includes("remind") ||
+    lower.includes("appointment") ||
+    lower.includes("meeting") ||
+    lower.includes("deadline") ||
+    lower.includes("pick up") ||
+    lower.includes("pickup") ||
+    lower.includes("flight") ||
+    lower.includes("airport")
+  );
+}
+
+function parseCalendarDateTime(text) {
+  const now = new Date();
+  const lower = text.toLowerCase();
+
+  const monthMap = {
+    january: 0, jan: 0,
+    february: 1, feb: 1,
+    march: 2, mar: 2,
+    april: 3, apr: 3,
+    may: 4,
+    june: 5, jun: 5,
+    july: 6, jul: 6,
+    august: 7, aug: 7,
+    september: 8, sep: 8,
+    october: 9, oct: 9,
+    november: 10, nov: 10,
+    december: 11, dec: 11,
+  };
+
+  let month = now.getMonth();
+  let day = now.getDate();
+  let year = now.getFullYear();
+
+  const dateMatch = lower.match(
+    /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|october|oct|november|nov|december|dec)\s+(\d{1,2})(st|nd|rd|th)?\b/
+  );
+
+  if (dateMatch) {
+    month = monthMap[dateMatch[1]];
+    day = Number(dateMatch[2]);
+  }
+
+  const explicitYearMatch = lower.match(/\b(20\d{2})\b/);
+  if (explicitYearMatch) {
+    year = Number(explicitYearMatch[1]);
+  }
+
+  let hour = 9;
+  let minute = 0;
+
+  const timeMatch = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|am|pm)?\b/);
+
+  if (timeMatch) {
+    hour = Number(timeMatch[1]);
+    minute = timeMatch[2] ? Number(timeMatch[2]) : 0;
+
+    const meridian = timeMatch[3] || "";
+
+    if (meridian.includes("p") && hour < 12) {
+      hour += 12;
+    }
+
+    if (meridian.includes("a") && hour === 12) {
+      hour = 0;
+    }
+  }
+
+  const start = new Date(year, month, day, hour, minute, 0, 0);
+
+  return start;
+}
+
+function buildCalendarEventFromCommand(userText, assistantAnswer = "") {
+  const combined = `${userText}\n${assistantAnswer}`;
+  const lower = combined.toLowerCase();
+
+  const start = parseCalendarDateTime(userText);
+
+  let person = null;
+
+  if (lower.includes("neta")) {
+    person = "Neta";
+  } else if (lower.includes("girlfriend")) {
+    person = "my girlfriend";
+  }
+
+  let location = null;
+
+  if (lower.includes("jfk")) {
+    location = "JFK Airport";
+  } else if (lower.includes("airport")) {
+    location = "Airport";
+  }
+
+  let title = "New calendar event";
+
+  if (lower.includes("pick up") || lower.includes("pickup")) {
+    title = person
+      ? `Pick up ${person}${location ? ` at ${location}` : ""}`
+      : `Pickup${location ? ` at ${location}` : ""}`;
+  } else if (lower.includes("deadline")) {
+    title = "Deadline";
+  } else if (lower.includes("meeting")) {
+    title = "Meeting";
+  } else if (lower.includes("remind")) {
+    title = userText.replace(/^remind me to\s+/i, "").slice(0, 80);
+  } else {
+    title = userText.slice(0, 80);
+  }
+
+  return {
+    title,
+    start: start.toISOString(),
+    duration: "1 hr",
+    description: assistantAnswer
+      ? `Drafted from your request. Context used by Ant.AI: ${assistantAnswer.slice(0, 240)}`
+      : "Drafted from your request.",
+    location,
+    attendees: person,
+    allDay: false,
+  };
+}
+
 function makeDraftEvent(kind, sourceText) {
   const now = new Date();
   const t = new Date(now);
@@ -418,17 +548,36 @@ function App() {
         minute: "2-digit"
       });
 
-      setMessages(prev => [
-        ...prev,
-        {
-          id: `m_${Date.now()}_a`,
-          role: "assistant",
-          kind: "text",
-          content: data.answer || "No answer returned.",
-          sources: data.sources || [],
-          time: rtime
-        }
-      ]);
+      const isCalendarCommand = looksLikeCalendarCommand(text);
+
+      if (isCalendarCommand) {
+        const event = buildCalendarEventFromCommand(text, data.answer || "");
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `m_${Date.now()}_cal`,
+            role: "assistant",
+            kind: "calendar",
+            content: "I drafted a calendar event from your message.",
+            event,
+            sources: data.sources || [],
+            time: rtime
+          }
+        ]);
+      } else {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `m_${Date.now()}_a`,
+            role: "assistant",
+            kind: "text",
+            content: data.answer || "No answer returned.",
+            sources: data.sources || [],
+            time: rtime
+          }
+        ]);
+      }
     } catch (err) {
       const aid = `m_${Date.now()}_err`;
       const rtime = new Date().toLocaleTimeString([], {

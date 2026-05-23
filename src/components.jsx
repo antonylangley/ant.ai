@@ -1738,12 +1738,27 @@ function JarvisVoiceWindow({ open, onClose, onSubmit }) {
   const [supportMessage, setSupportMessage] = useState("");
   const recognitionRef = useRef(null);
   const speakingTimer = useRef(null);
+  const silenceTimer = useRef(null);
+
+  const clearSilenceTimer = () => {
+    window.clearTimeout(silenceTimer.current);
+    silenceTimer.current = null;
+  };
+
+  const scheduleSilenceStop = () => {
+    clearSilenceTimer();
+    silenceTimer.current = window.setTimeout(() => {
+      recognitionRef.current?.stop?.();
+      setPhase("idle");
+    }, 2000);
+  };
 
   useEffect(() => {
     if (!open) return;
     return () => {
       recognitionRef.current?.stop?.();
       window.clearTimeout(speakingTimer.current);
+      clearSilenceTimer();
     };
   }, [open]);
 
@@ -1760,13 +1775,17 @@ function JarvisVoiceWindow({ open, onClose, onSubmit }) {
 
     recognitionRef.current?.stop?.();
     const recognition = new SpeechRecognition();
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = "en-US";
-    recognition.onstart = () => setPhase("listening");
+    recognition.onstart = () => {
+      setPhase("listening");
+      scheduleSilenceStop();
+    };
     recognition.onerror = () => {
       setPhase("idle");
       setSupportMessage("Mic capture could not start. Check browser permission, then try again.");
+      clearSilenceTimer();
     };
     recognition.onresult = (event) => {
       const text = Array.from(event.results)
@@ -1774,8 +1793,15 @@ function JarvisVoiceWindow({ open, onClose, onSubmit }) {
         .join(" ")
         .trim();
       setTranscript(text);
+      scheduleSilenceStop();
     };
-    recognition.onend = () => setPhase(current => current === "listening" ? "idle" : current);
+    recognition.onspeechend = () => {
+      scheduleSilenceStop();
+    };
+    recognition.onend = () => {
+      clearSilenceTimer();
+      setPhase(current => current === "listening" ? "idle" : current);
+    };
     recognitionRef.current = recognition;
     recognition.start();
   };
@@ -1783,6 +1809,7 @@ function JarvisVoiceWindow({ open, onClose, onSubmit }) {
   const stopListening = () => {
     recognitionRef.current?.stop?.();
     setPhase("idle");
+    clearSilenceTimer();
   };
 
   const previewResponse = () => {
