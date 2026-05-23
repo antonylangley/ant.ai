@@ -21,6 +21,7 @@ function Icon({ name, size = 16, stroke = 1.7, ...rest }) {
     case "home":     return (<svg {...p}><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>);
     case "calendar": return (<svg {...p}><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/></svg>);
     case "tasks":    return (<svg {...p}><path d="M9 11l3 3 7-7"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>);
+    case "timer":    return (<svg {...p}><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/><path d="M19 5l-2 2"/></svg>);
     case "docs":     return (<svg {...p}><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>);
     case "memory":   return (<svg {...p}><path d="M12 3a4 4 0 0 0-4 4v1a3 3 0 0 0-2 5.7A3 3 0 0 0 8 19a3 3 0 0 0 4 1.5A3 3 0 0 0 16 19a3 3 0 0 0 2-5.3A3 3 0 0 0 16 8V7a4 4 0 0 0-4-4z"/></svg>);
     case "settings": return (<svg {...p}><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4.9a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.5a7 7 0 0 0-2 1.2l-2.4-.9-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-.9a7 7 0 0 0 2 1.2L10 21h4l.5-2.5a7 7 0 0 0 2-1.2l2.4.9 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>);
@@ -52,6 +53,7 @@ function AppShell({ children, activeNav, onNav, headerTitle, headerSub, dateLabe
   const navItems = [
     { id: "today",    label: "Today",    icon: "home",     kb: "T" },
     { id: "calendar", label: "Calendar", icon: "calendar", kb: "C" },
+    { id: "focus",    label: "Focus",    icon: "timer",    kb: "F" },
     { id: "tasks",    label: "Tasks",    icon: "tasks",    kb: "K", badge: 4 },
     { id: "docs",     label: "Docs",     icon: "docs",     kb: "D" },
     { id: "memory",   label: "Memory",   icon: "memory",   kb: "M" },
@@ -151,7 +153,33 @@ function AskCard({ value, onChange, onSubmit, suggestions }) {
     el.style.height = Math.min(el.scrollHeight, 120) + "px";
   }, [value]);
 
-  const submit = () => { if (value.trim()) onSubmit(value); };
+  const addAttachments = (files) => {
+    const incoming = Array.from(files || []).map((file, index) => ({
+      id: `${Date.now()}_${index}`,
+      name: file.name,
+      preview: file.type?.startsWith("image/") ? URL.createObjectURL(file) : null,
+    }));
+    setAttachments(items => [...items, ...incoming]);
+  };
+  const removeAttachment = (id) => {
+    setAttachments(items => {
+      const target = items.find(item => item.id === id);
+      if (target?.preview) URL.revokeObjectURL(target.preview);
+      return items.filter(item => item.id !== id);
+    });
+  };
+  const submit = () => {
+    const text = value.trim();
+    if (!text && !attachments.length) return;
+    const withFiles = attachments.length
+      ? `${text}${text ? "\n\n" : ""}[Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"}: ${attachments.map(item => item.name).join(", ")}]`
+      : text;
+    onSubmit(withFiles);
+    setAttachments(items => {
+      items.forEach(item => item.preview && URL.revokeObjectURL(item.preview));
+      return [];
+    });
+  };
   const handleKey = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } };
 
   return (
@@ -1179,6 +1207,90 @@ function MemoryView() {
 // ------------------------------------------------------------
 // Chat thread — no avatars, speaker labels only
 // ------------------------------------------------------------
+function FocusModeView() {
+  const [seconds, setSeconds] = useState(25 * 60);
+  const [running, setRunning] = useState(false);
+  const [preset, setPreset] = useState(25);
+  const weekly = [
+    { day: "Mon", min: 125 },
+    { day: "Tue", min: 90 },
+    { day: "Wed", min: 150 },
+    { day: "Thu", min: 70 },
+    { day: "Fri", min: 110 },
+    { day: "Sat", min: 45 },
+    { day: "Sun", min: 0 },
+  ];
+  const total = weekly.reduce((sum, day) => sum + day.min, 0);
+  const best = Math.max(...weekly.map(day => day.min));
+  const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const ss = String(seconds % 60).padStart(2, "0");
+
+  useEffect(() => {
+    if (!running) return;
+    const interval = window.setInterval(() => {
+      setSeconds(value => {
+        if (value <= 1) {
+          window.clearInterval(interval);
+          setRunning(false);
+          return 0;
+        }
+        return value - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [running]);
+
+  const choosePreset = (minutes) => {
+    setPreset(minutes);
+    setSeconds(minutes * 60);
+    setRunning(false);
+  };
+
+  return (
+    <div className={`focus-mode ${running ? "running" : ""}`}>
+      <section className="focus-hero">
+        <div className="focus-breath" aria-hidden="true" />
+        <div className="focus-hero-content">
+          <div className="rag-kicker"><Icon name="timer" size={14} /> Focus mode</div>
+          <div className="focus-time">{mm}:{ss}</div>
+          <p>{running ? "Stay with the work. The grid breathes with you." : "Start a session and keep the surface quiet."}</p>
+          <div className="focus-controls">
+            <button className="focus-primary" onClick={() => setRunning(value => !value)}>
+              {running ? "Pause" : "Start focus"}
+            </button>
+            <button onClick={() => { setRunning(false); setSeconds(preset * 60); }}>Reset</button>
+          </div>
+          <div className="focus-presets">
+            {[15, 25, 45, 90].map(minutes => (
+              <button key={minutes} className={preset === minutes ? "active" : ""} onClick={() => choosePreset(minutes)}>
+                {minutes}m
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section className="focus-dashboard">
+        <div className="focus-summary">
+          <div><strong>{Math.floor(total / 60)}h {total % 60}m</strong><span>this week</span></div>
+          <div><strong>5</strong><span>sessions</span></div>
+          <div><strong>{Math.round(total / 5)}m</strong><span>avg focus day</span></div>
+        </div>
+        <div className="focus-week">
+          {weekly.map(day => (
+            <div className="focus-day" key={day.day}>
+              <div className="focus-bar-track">
+                <i style={{ height: `${best ? Math.max(4, (day.min / best) * 100) : 0}%` }} />
+              </div>
+              <span>{day.day}</span>
+              <em>{day.min}m</em>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function ChatTurn({ role, name, time, children }) {
   return (
     <div className={`chat-turn ${role}`}>
@@ -1280,8 +1392,10 @@ function ChatTyping() {
 }
 
 // Reusable composer (used both in empty state and chat dock)
-function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = false }) {
+function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = false, attachmentsEnabled = false }) {
   const ref = useRef(null);
+  const fileRef = useRef(null);
+  const [attachments, setAttachments] = useState([]);
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
@@ -1293,11 +1407,33 @@ function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = fals
   const handleKey = (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
   };
-  const ready = value.trim().length > 0;
+  const ready = value.trim().length > 0 || attachments.length > 0;
 
   return (
-    <div className="pill-composer">
-      <button className="pill-attach" title="Attach">
+    <div className={`composer-wrap ${attachments.length ? "has-attachments" : ""}`}>
+      {attachmentsEnabled && attachments.length > 0 && (
+        <div className="attach-tray">
+          {attachments.map(file => (
+            <div className="attach-chip" key={file.id}>
+              {file.preview ? <img src={file.preview} alt="" /> : <Icon name="docs" size={16} />}
+              <span>{file.name}</span>
+              <button onClick={() => removeAttachment(file.id)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="pill-composer">
+      {attachmentsEnabled && (
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept="image/*,.pdf,.txt,.md,.doc,.docx,.csv,.json"
+          onChange={e => addAttachments(e.target.files)}
+          hidden
+        />
+      )}
+      <button className="pill-attach" title="Attach" onClick={() => attachmentsEnabled && fileRef.current?.click()}>
         <Icon name="plus" size={16} />
       </button>
       <textarea
@@ -1308,6 +1444,11 @@ function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = fals
         value={value}
         onChange={e => onChange(e.target.value)}
         onKeyDown={handleKey}
+        onPaste={e => {
+          if (!attachmentsEnabled) return;
+          const files = Array.from(e.clipboardData?.files || []);
+          if (files.length) addAttachments(files);
+        }}
       />
       <div className="pill-right">
         <button className="pill-tool" title="Voice">
@@ -1319,6 +1460,7 @@ function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = fals
           disabled={!ready}
           aria-label="Send"
         >↑</button>
+      </div>
       </div>
     </div>
   );
@@ -1418,6 +1560,7 @@ function ChatShell({
             onChange={onChangeDraft}
             onSubmit={onSubmit}
             placeholder={isDeveloper ? "Brainstorm, design, or debug..." : "Message Ant.AI"}
+            attachmentsEnabled
             autoFocus
           />
           <div className="chat-starters">
@@ -1465,6 +1608,7 @@ function ChatShell({
               onChange={onChangeDraft}
               onSubmit={onSubmit}
               placeholder={isDeveloper ? "Reply, paste code, or describe the project..." : "Reply…"}
+              attachmentsEnabled
             />
             <div className="chat-dock-meta">
               <span>Ant.AI can make mistakes. Confirm calendar changes before adding.</span>
@@ -1480,6 +1624,6 @@ function ChatShell({
 // Export to global
 Object.assign(window, {
   Icon, AppShell, AskCard, AgendaCard, UpcomingCard, GoalsCard, FocusCard, InsightsCard,
-  TodayDashboard, EventSlip, ChatThread, CalendarView, TasksView, DocsView, MemoryView,
+  TodayDashboard, EventSlip, ChatThread, CalendarView, FocusModeView, TasksView, DocsView, MemoryView,
   ChatTurn, ChatTyping, PillComposer, ChatShell,
 });

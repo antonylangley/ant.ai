@@ -418,6 +418,7 @@ function App() {
   const headerByTab = {
     today:    <>Today<span className="punct">.</span></>,
     calendar: <>Calendar<span className="punct">.</span></>,
+    focus:    <>Focus<span className="punct">.</span></>,
     tasks:    <>Tasks<span className="punct">.</span></>,
     docs:     <>Documents<span className="punct">.</span></>,
     memory:   <>Memory<span className="punct">.</span></>,
@@ -477,6 +478,7 @@ function App() {
               focusDate={calendarFocusDate}
             />
           )}
+          {dashTab === "focus"    && <FocusModeView />}
           {dashTab === "tasks"    && <TasksView />}
           {dashTab === "docs"     && <DocsView onOpenChat={() => { setView("chat"); setChatMode("developer"); }} />}
           {dashTab === "memory"   && <MemoryView />}
