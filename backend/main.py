@@ -87,6 +87,64 @@ def list_memories():
     }
 
 
+@app.get("/conversations")
+def list_conversations():
+    result = (
+        supabase
+        .table("conversations")
+        .select("id, title, created_at")
+        .order("created_at", desc=True)
+        .limit(50)
+        .execute()
+    )
+
+    return {
+        "conversations": result.data or []
+    }
+
+
+@app.get("/conversations/{conversation_id}/messages")
+def list_conversation_messages(conversation_id: str):
+    if not is_valid_uuid(conversation_id):
+        raise HTTPException(status_code=400, detail="Invalid conversation_id.")
+
+    result = (
+        supabase
+        .table("messages")
+        .select("id, role, content, created_at")
+        .eq("conversation_id", conversation_id)
+        .order("created_at", desc=False)
+        .execute()
+    )
+
+    return {
+        "conversation_id": conversation_id,
+        "messages": result.data or []
+    }
+
+
+@app.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str):
+    if not is_valid_uuid(conversation_id):
+        raise HTTPException(status_code=400, detail="Invalid conversation_id.")
+
+    supabase.table("messages").delete().eq("conversation_id", conversation_id).execute()
+
+    result = (
+        supabase
+        .table("conversations")
+        .delete()
+        .eq("id", conversation_id)
+        .execute()
+    )
+
+    return {
+        "message": "Conversation deleted.",
+        "conversation_id": conversation_id,
+        "result": result.data,
+    }
+
+
 @app.delete("/documents/{document_id}")
 def delete_document(document_id: str):
     result = (
@@ -278,6 +336,18 @@ def memory_exists_exact(fact: str) -> bool:
     )
 
     return bool(result.data)
+
+
+def is_valid_uuid(value: str) -> bool:
+    """Quick UUID validation to guard route params."""
+    if not value or not isinstance(value, str):
+        return False
+    try:
+        import uuid
+        uuid.UUID(value)
+        return True
+    except Exception:
+        return False
 
 
 def generate_answer(
