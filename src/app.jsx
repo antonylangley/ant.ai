@@ -495,7 +495,6 @@ function App() {
 
   useEffect(() => {
     loadConversations();
-    loadCalendarEvents();
 
     const retry = window.setTimeout(() => {
       loadConversations();
@@ -503,7 +502,6 @@ function App() {
 
     const onFocus = () => {
       loadConversations();
-      loadCalendarEvents();
     };
 
     window.addEventListener("focus", onFocus);
@@ -523,11 +521,23 @@ function App() {
         throw new Error(data.detail || data.error || "Could not load calendar events.");
       }
 
-      setSavedCalendarEvents((data.events || []).map(e => ({
-        ...e,
-        start: e.start_time || e.start,
-        allDay: e.all_day ?? e.allDay,
-      })));
+      const events = (data.events || []).map(event => ({
+        id: event.id,
+        title: event.title,
+        start: event.start_time,
+        duration: event.duration || "1 hr",
+        location: event.location,
+        attendees: event.attendees,
+        description: event.description || "",
+        allDay: event.all_day,
+        status: event.status,
+        source: "database",
+        created_at: event.created_at,
+      }));
+
+      console.log("Loaded calendar events from backend:", events);
+
+      setSavedCalendarEvents(events);
     } catch (err) {
       console.error("Could not load calendar events:", err);
     }
@@ -591,6 +601,15 @@ function App() {
       console.error("Could not delete calendar event:", err);
     }
   }
+
+  useEffect(() => {
+    loadCalendarEvents();
+
+    const onFocus = () => loadCalendarEvents();
+    window.addEventListener("focus", onFocus);
+
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   async function send(input) {
     const text = (typeof input === "string" ? input : draft).trim();
@@ -782,16 +801,16 @@ function App() {
     if (!event) return;
 
     patchCalendarMessage(id, event);
-    setCalendarFocusDate(event.start);
     setEventStatuses(statuses => ({ ...statuses, [id]: "added" }));
 
     try {
-      const savedEvent = await saveCalendarEvent(event, id);
-      setSavedCalendarEvents(events => {
-        return events.some(existing => existing.id === savedEvent.id)
-          ? events
-          : [...events, savedEvent];
-      });
+      const savedEvent = await saveCalendarEvent(event, m?.content || "");
+
+      // Refresh from backend so saved events state is authoritative
+      await loadCalendarEvents();
+
+      setCalendarFocusDate(event.start);
+
       addAssistantNote(event?.title
         ? `Added "${event.title}" to your saved calendar.`
         : "Added that event to your saved calendar.");
@@ -923,7 +942,7 @@ function App() {
           {dashTab === "calendar" && (
             <CalendarView
               today={today}
-              addedEvents={addedEvents}
+              addedEvents={savedCalendarEvents}
               focusDate={calendarFocusDate}
               onDeleteEvent={deleteSavedCalendarEvent}
             />
