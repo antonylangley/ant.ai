@@ -954,7 +954,6 @@ const DOCS = [
 
 function DocsView({ onOpenChat }) {
   const [uploads, setUploads] = useState([]);
-  const [indexTarget, setIndexTarget] = useState("Local RAG index");
   const [portalOpen, setPortalOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
@@ -991,6 +990,10 @@ function DocsView({ onOpenChat }) {
         <div className="stats">
           <span><strong>{DOCS.length}</strong> INDEXED</span>
           <span><strong>{uploads.length}</strong> QUEUED</span>
+          <button className="page-head-action" onClick={() => setPortalOpen(true)}>
+            <Icon name="upload" size={13} />
+            Upload
+          </button>
         </div>
       </div>
       {portalOpen && (
@@ -1033,10 +1036,16 @@ function DocsView({ onOpenChat }) {
                   </div>
                 ))}
               </div>
-              <label className="portal-webhook">
-                <span>Index target</span>
-                <input value={indexTarget} onChange={e => setIndexTarget(e.target.value)} />
-              </label>
+              <div className="portal-pipeline-card">
+                <span>Pipeline</span>
+                <div className="rag-pipeline">
+                  <span>Upload</span>
+                  <span>Parse</span>
+                  <span>Chunk</span>
+                  <span>Embed</span>
+                  <span>Retrieve</span>
+                </div>
+              </div>
               <div className="source-types">
                 <div><Icon name="docs" size={15} /><span>Course docs</span></div>
                 <div><Icon name="link" size={15} /><span>Admissions pages</span></div>
@@ -1068,44 +1077,14 @@ function DocsView({ onOpenChat }) {
           </div>
         </div>
       )}
-      <div className="rag-console">
-        <div className="rag-main">
-          <div className="rag-kicker"><Icon name="database" size={14} /> RAG intake</div>
-          <h3>Build Ant.AI's source library.</h3>
-          <p>Add PDFs, notes, syllabi, application pages, and project docs here. Open the upload portal to stage sources for a future RAG pipeline.</p>
-          <div className="rag-actions">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              accept=".pdf,.txt,.md,.doc,.docx,.csv,.json"
-              onChange={e => addFiles(e.target.files)}
-              hidden
-            />
-            <button className="rag-primary" onClick={() => setPortalOpen(true)}>
-              <Icon name="upload" size={15} />
-              <span>Upload documents</span>
-            </button>
-            <button className="rag-secondary" onClick={onOpenChat}>
-              <Icon name="code" size={15} />
-              <span>Design workflow</span>
-            </button>
-          </div>
-        </div>
-        <div className="rag-side">
-          <label>
-            <span>Index target</span>
-            <input value={indexTarget} onChange={e => setIndexTarget(e.target.value)} />
-          </label>
-          <div className="rag-pipeline">
-            <span>Upload</span>
-            <span>Parse</span>
-            <span>Chunk</span>
-            <span>Embed</span>
-            <span>Retrieve</span>
-          </div>
-        </div>
-      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept=".pdf,.txt,.md,.doc,.docx,.csv,.json"
+        onChange={e => addFiles(e.target.files)}
+        hidden
+      />
       <div className="doc-grid">
         {docs.map((d, i) => (
           <button className="doc-card" key={i}>

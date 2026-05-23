@@ -1336,6 +1336,7 @@ a { color: inherit; text-decoration: none; }
 }
 .page-head .stats {
   display: flex; gap: 14px;
+  align-items: center;
   font-family: var(--mono);
   font-size: 10.5px;
   color: var(--ink-mute);
@@ -1343,6 +1344,21 @@ a { color: inherit; text-decoration: none; }
   text-transform: uppercase;
 }
 .page-head .stats strong { color: var(--ink); font-weight: 600; }
+.page-head-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 99px;
+  background: var(--lime);
+  color: var(--accent-ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .task-grid {
   display: grid;
@@ -1772,6 +1788,21 @@ a { color: inherit; text-decoration: none; }
   font-size: 12.5px;
 }
 .source-types svg { color: var(--lime); }
+.portal-pipeline-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: rgba(0,0,0,0.2);
+  border: 1px solid var(--card-edge);
+}
+.portal-pipeline-card > span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
 .portal-queue {
   margin-top: 14px;
   border-radius: var(--r-lg);
