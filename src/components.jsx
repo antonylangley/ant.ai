@@ -6,6 +6,7 @@
 // ============================================================
 
 const { useState, useEffect, useRef, useMemo, useLayoutEffect } = React;
+const DOCS_API_BASE = "http://localhost:8000";
 
 // ------------------------------------------------------------
 // Icon — minimal stroke set
@@ -957,18 +958,72 @@ function DocsView({ onOpenChat }) {
   const [portalOpen, setPortalOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
-  const addFiles = (files) => {
-    const incoming = Array.from(files || []).map((file, index) => ({
+  const uploadFileToBackend = async (file) => {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(`${DOCS_API_BASE}/documents/upload`, {
+      method: "POST",
+      body: formData,
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.detail || data.error || "Upload failed.");
+    }
+
+    return data;
+  };
+
+  const addFiles = async (files) => {
+    const fileList = Array.from(files || []);
+
+    const incoming = fileList.map((file, index) => ({
       id: `${Date.now()}_${index}`,
+      file,
       title: file.name,
       kind: file.name.split(".").pop()?.toLowerCase() || "file",
-      preview: "Queued locally. Next step: parse, chunk, embed, and make this available for cited retrieval.",
+      preview: "Uploading to Ant.AI RAG backend...",
       edited: "just now",
-      size: file.size > 1000000 ? `${(file.size / 1000000).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1000))} KB`,
-      status: "queued",
+      size: file.size > 1000000
+        ? `${(file.size / 1000000).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1000))} KB`,
+      status: "uploading",
     }));
+
     setUploads(items => [...incoming, ...items]);
-    if (incoming.length) setPortalOpen(true);
+
+    if (incoming.length) {
+      setPortalOpen(true);
+    }
+
+    for (const item of incoming) {
+      try {
+        const result = await uploadFileToBackend(item.file);
+
+        setUploads(items => items.map(upload => (
+          upload.id === item.id
+            ? {
+                ...upload,
+                preview: `Indexed successfully. ${result.chunks_saved} chunk${result.chunks_saved === 1 ? "" : "s"} saved to Supabase.`,
+                status: "indexed",
+                documentId: result.document_id,
+              }
+            : upload
+        )));
+      } catch (error) {
+        setUploads(items => items.map(upload => (
+          upload.id === item.id
+            ? {
+                ...upload,
+                preview: error.message || "Upload failed. Check backend terminal.",
+                status: "error",
+              }
+            : upload
+        )));
+      }
+    }
   };
   const docs = [...uploads, ...DOCS];
   const totalQueuedSize = uploads.reduce((sum, item) => {
@@ -1081,7 +1136,7 @@ function DocsView({ onOpenChat }) {
         ref={fileRef}
         type="file"
         multiple
-        accept=".pdf,.txt,.md,.doc,.docx,.csv,.json"
+        accept=".pdf,.txt,.md"
         onChange={e => addFiles(e.target.files)}
         hidden
       />
