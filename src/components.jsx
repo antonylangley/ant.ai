@@ -958,7 +958,16 @@ function DocsView({ onOpenChat }) {
   const [backendDocs, setBackendDocs] = useState([]);
   const [portalOpen, setPortalOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [selectedDoc, setSelectedDoc] = useState(null);
+  const [selectedDocLoading, setSelectedDocLoading] = useState(false);
+  const [selectedDocError, setSelectedDocError] = useState("");
+  const [deleteBusyId, setDeleteBusyId] = useState(null);
   const fileRef = useRef(null);
+
+  const getFileKind = (name) => {
+    return (name || "file").split(".").pop()?.toLowerCase() || "file";
+  };
+
   const uploadFileToBackend = async (file) => {
     const formData = new FormData();
     formData.append("file", file);
@@ -1047,6 +1056,58 @@ function DocsView({ onOpenChat }) {
     loadBackendDocs();
   }, []);
 
+  const openDocument = async (doc) => {
+    if (!doc?.id) return;
+
+    setSelectedDocLoading(true);
+    setSelectedDocError("");
+    setSelectedDoc(null);
+
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/documents/${doc.id}`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not load document.");
+      }
+
+      setSelectedDoc(data);
+    } catch (error) {
+      setSelectedDocError(error.message || "Could not load document.");
+    } finally {
+      setSelectedDocLoading(false);
+    }
+  };
+
+  const deleteDocument = async (documentId) => {
+    if (!documentId) return;
+
+    const ok = window.confirm("Delete this document and all of its indexed chunks?");
+    if (!ok) return;
+
+    setDeleteBusyId(documentId);
+
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/documents/${documentId}`, {
+        method: "DELETE",
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not delete document.");
+      }
+
+      setSelectedDoc(null);
+      setUploads(items => items.filter(item => item.documentId !== documentId));
+      await loadBackendDocs();
+    } catch (error) {
+      alert(error.message || "Delete failed.");
+    } finally {
+      setDeleteBusyId(null);
+    }
+  };
+
   const indexedDocs = backendDocs.map(doc => ({
     id: doc.id,
     title: doc.title || doc.file_name,
@@ -1057,7 +1118,17 @@ function DocsView({ onOpenChat }) {
     status: "indexed",
   }));
 
-  const docs = [...uploads, ...indexedDocs, ...DOCS];
+  const uploadCards = uploads
+    .filter(item => item.status !== "indexed")
+    .map(item => ({
+      ...item,
+      source: "upload",
+    }));
+
+  const docs = [...uploadCards, ...indexedDocs];
+
+  const queuedCount = uploads.filter(item => item.status === "uploading").length;
+
   const totalQueuedSize = uploads.reduce((sum, item) => {
     const match = String(item.size || "").match(/([\d.]+)\s*(KB|MB)/i);
     if (!match) return sum;
@@ -1065,7 +1136,7 @@ function DocsView({ onOpenChat }) {
     return sum + (match[2].toUpperCase() === "MB" ? value * 1000 : value);
   }, 0);
   const portalStats = [
-    { label: "Queued", value: uploads.filter(item => item.status === "uploading").length },
+    { label: "Queued", value: queuedCount },
     { label: "Indexed", value: backendDocs.length },
     { label: "Approx KB", value: Math.round(totalQueuedSize) },
   ];
@@ -1076,23 +1147,25 @@ function DocsView({ onOpenChat }) {
         <h2>Docs</h2>
         <div className="stats">
           <span><strong>{backendDocs.length}</strong> INDEXED</span>
-          <span><strong>{uploads.filter(item => item.status === "uploading").length}</strong> QUEUED</span>
+          <span><strong>{queuedCount}</strong> QUEUED</span>
           <button className="page-head-action" onClick={() => setPortalOpen(true)}>
             <Icon name="upload" size={13} />
             Upload
           </button>
         </div>
       </div>
+
       {portalOpen && (
         <div className="doc-portal">
           <div className="doc-portal-head">
             <div>
               <div className="rag-kicker"><Icon name="database" size={14} /> Source portal</div>
               <h3>Drop knowledge into Ant.AI.</h3>
-              <p>Stage documents here before they enter the RAG pipeline. The handoff is visible, reviewable, and source-first.</p>
+              <p>Upload source documents into the RAG pipeline. Ant.AI will parse, chunk, embed, and index them for retrieval.</p>
             </div>
             <button className="portal-close" onClick={() => setPortalOpen(false)}>Close</button>
           </div>
+
           <div className="portal-grid">
             <div
               className={`drop-zone ${dragging ? "dragging" : ""}`}
@@ -1109,11 +1182,12 @@ function DocsView({ onOpenChat }) {
                 <Icon name="upload" size={28} />
               </div>
               <h4>Drag files here</h4>
-              <p>PDFs, markdown, notes, docs, CSVs, JSON, and application pages. Click anywhere in this area to browse.</p>
+              <p>PDFs, text, and markdown files. Click anywhere in this area to browse.</p>
               <div className="drop-formats">
-                <span>PDF</span><span>MD</span><span>DOCX</span><span>TXT</span><span>CSV</span><span>JSON</span>
+                <span>PDF</span><span>MD</span><span>TXT</span>
               </div>
             </div>
+
             <div className="portal-side">
               <div className="portal-stat-grid">
                 {portalStats.map(stat => (
@@ -1123,6 +1197,7 @@ function DocsView({ onOpenChat }) {
                   </div>
                 ))}
               </div>
+
               <div className="portal-pipeline-card">
                 <span>Pipeline</span>
                 <div className="rag-pipeline">
@@ -1133,18 +1208,21 @@ function DocsView({ onOpenChat }) {
                   <span>Retrieve</span>
                 </div>
               </div>
+
               <div className="source-types">
-                <div><Icon name="docs" size={15} /><span>Course docs</span></div>
-                <div><Icon name="link" size={15} /><span>Admissions pages</span></div>
-                <div><Icon name="code" size={15} /><span>Project specs</span></div>
+                <div><Icon name="docs" size={15} /><span>PDFs + notes</span></div>
+                <div><Icon name="database" size={15} /><span>Supabase storage</span></div>
+                <div><Icon name="spark" size={15} /><span>RAG-ready context</span></div>
               </div>
             </div>
           </div>
+
           <div className="portal-queue">
             <div className="portal-queue-head">
-              <span>Queued for indexing</span>
+              <span>Upload queue</span>
               <button onClick={() => setUploads([])} disabled={!uploads.length}>Clear queue</button>
             </div>
+
             {uploads.length ? (
               <div className="queue-list">
                 {uploads.map(item => (
@@ -1154,7 +1232,7 @@ function DocsView({ onOpenChat }) {
                       <strong>{item.title}</strong>
                       <em>{item.preview}</em>
                     </div>
-                    <span>{item.size}</span>
+                    <span>{item.status}</span>
                   </div>
                 ))}
               </div>
@@ -1164,29 +1242,159 @@ function DocsView({ onOpenChat }) {
           </div>
         </div>
       )}
+
       <input
         ref={fileRef}
         type="file"
         multiple
         accept=".pdf,.txt,.md"
-        onChange={e => addFiles(e.target.files)}
+        onChange={e => {
+          addFiles(e.target.files);
+          e.target.value = "";
+        }}
         hidden
       />
+
       <div className="doc-grid">
-        {docs.map((d, i) => (
-          <button className="doc-card" key={i}>
-            <div className="doc-card-head">
-              <span className={`doc-kind ${d.kind}`}>{d.kind}</span>
-              <span className="doc-size">{d.status || d.size}</span>
-            </div>
-            <h3 className="doc-title">{d.title}</h3>
-            <p className="doc-preview">{d.preview}</p>
-            <div className="doc-meta">
-              <span>Edited <strong>{d.edited}</strong></span>
-            </div>
-          </button>
-        ))}
+        {docs.length ? (
+          docs.map((d, i) => (
+            <button
+              className={`doc-card ${d.status === "error" ? "error" : ""}`}
+              key={d.id || d.documentId || d.title || i}
+              onClick={() => {
+                if (d.source === "backend") openDocument(d);
+              }}
+            >
+              <div className="doc-card-head">
+                <span className={`doc-kind ${d.kind}`}>{d.kind}</span>
+                <span className="doc-size">{d.status || d.size}</span>
+              </div>
+
+              <h3 className="doc-title">{d.title}</h3>
+              <p className="doc-preview">{d.preview}</p>
+
+              <div className="doc-meta">
+                <span>Edited <strong>{d.edited}</strong></span>
+              </div>
+
+              {d.source === "backend" && (
+                <button
+                  className="doc-card-delete"
+                  onClick={e => {
+                    e.stopPropagation();
+                    deleteDocument(d.id);
+                  }}
+                  disabled={deleteBusyId === d.id}
+                >
+                  {deleteBusyId === d.id ? "Deleting..." : "Delete"}
+                </button>
+              )}
+            </button>
+          ))
+        ) : (
+          <div className="docs-empty-state">
+            <Icon name="docs" size={22} />
+            <h3>No indexed documents yet.</h3>
+            <p>Upload a PDF, text file, or markdown note to start building Ant.AI’s source library.</p>
+            <button onClick={() => setPortalOpen(true)}>
+              <Icon name="upload" size={14} />
+              Upload document
+            </button>
+          </div>
+        )}
       </div>
+
+      {(selectedDoc || selectedDocLoading || selectedDocError) && (
+        <div className="doc-detail-backdrop" onClick={() => {
+          setSelectedDoc(null);
+          setSelectedDocError("");
+        }}>
+          <div className="doc-detail-panel" onClick={e => e.stopPropagation()}>
+            <div className="doc-detail-head">
+              <div>
+                <div className="rag-kicker">
+                  <Icon name="database" size={14} />
+                  Document detail
+                </div>
+                <h3>
+                  {selectedDoc?.document?.file_name || selectedDoc?.document?.title || "Loading document..."}
+                </h3>
+              </div>
+
+              <button
+                className="portal-close"
+                onClick={() => {
+                  setSelectedDoc(null);
+                  setSelectedDocError("");
+                }}
+              >
+                Close
+              </button>
+            </div>
+
+            {selectedDocLoading && (
+              <div className="doc-detail-loading">Loading document metadata...</div>
+            )}
+
+            {selectedDocError && (
+              <div className="doc-detail-error">{selectedDocError}</div>
+            )}
+
+            {selectedDoc && (
+              <>
+                <div className="doc-detail-stats">
+                  <div>
+                    <strong>{selectedDoc.document.chunk_count}</strong>
+                    <span>Chunks</span>
+                  </div>
+                  <div>
+                    <strong>{getFileKind(selectedDoc.document.file_name || selectedDoc.document.title).toUpperCase()}</strong>
+                    <span>Type</span>
+                  </div>
+                  <div>
+                    <strong>{selectedDoc.document.created_at ? new Date(selectedDoc.document.created_at).toLocaleDateString() : "Recent"}</strong>
+                    <span>Indexed</span>
+                  </div>
+                </div>
+
+                <div className="doc-detail-preview">
+                  <span>Extracted preview</span>
+                  <p>{selectedDoc.document.preview || "No preview extracted."}</p>
+                </div>
+
+                <div className="doc-chunk-section">
+                  <div className="doc-chunk-head">
+                    <span>Chunks</span>
+                    <em>{selectedDoc.chunks.length} total</em>
+                  </div>
+
+                  <div className="doc-chunk-list">
+                    {selectedDoc.chunks.map(chunk => (
+                      <div className="doc-chunk-card" key={chunk.id}>
+                        <div className="doc-chunk-top">
+                          <span>Chunk {chunk.chunk_index}</span>
+                          <em>{chunk.content.length} chars</em>
+                        </div>
+                        <p>{chunk.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="doc-detail-actions">
+                  <button
+                    className="danger"
+                    onClick={() => deleteDocument(selectedDoc.document.id)}
+                    disabled={deleteBusyId === selectedDoc.document.id}
+                  >
+                    {deleteBusyId === selectedDoc.document.id ? "Deleting..." : "Delete document"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

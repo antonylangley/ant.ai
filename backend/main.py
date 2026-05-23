@@ -1,5 +1,6 @@
 import io
 import os
+import re
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -68,6 +69,47 @@ def list_documents():
 
     return {
         "documents": result.data or []
+    }
+
+
+@app.get("/documents/{document_id}")
+def get_document_detail(document_id: str):
+    if not is_valid_uuid(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document_id.")
+
+    doc_result = (
+        supabase
+        .table("documents")
+        .select("id, title, file_name, source_type, created_at")
+        .eq("id", document_id)
+        .execute()
+    )
+
+    documents = doc_result.data or []
+
+    if not documents:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    document = documents[0]
+
+    chunks_result = (
+        supabase
+        .table("document_chunks")
+        .select("id, chunk_index, content, created_at")
+        .eq("document_id", document_id)
+        .order("chunk_index")
+        .execute()
+    )
+
+    chunks = chunks_result.data or []
+
+    return {
+        "document": {
+            **document,
+            "chunk_count": len(chunks),
+            "preview": chunks[0]["content"][:500] if chunks else "",
+        },
+        "chunks": chunks,
     }
 
 
@@ -147,6 +189,11 @@ def delete_conversation(conversation_id: str):
 
 @app.delete("/documents/{document_id}")
 def delete_document(document_id: str):
+    if not is_valid_uuid(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document_id.")
+
+    supabase.table("document_chunks").delete().eq("document_id", document_id).execute()
+
     result = (
         supabase
         .table("documents")
@@ -157,7 +204,7 @@ def delete_document(document_id: str):
 
     return {
         "message": "Document deleted.",
-        "deleted_document_id": document_id,
+        "document_id": document_id,
         "result": result.data,
     }
 
