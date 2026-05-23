@@ -1575,7 +1575,7 @@ a { color: inherit; text-decoration: none; }
 }
 .rag-pipeline {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
 }
 .rag-pipeline span {
@@ -1589,6 +1589,249 @@ a { color: inherit; text-decoration: none; }
   color: var(--ink-mute);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.doc-portal {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 16px;
+  padding: 20px;
+  border-radius: var(--r-xl);
+  border: 1px solid oklch(0.88 0.12 215 / 0.22);
+  background:
+    linear-gradient(oklch(0.82 0.08 220 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(0.82 0.08 220 / 0.06) 1px, transparent 1px),
+    radial-gradient(circle at 22% 20%, oklch(0.88 0.12 215 / 0.16), transparent 34%),
+    radial-gradient(circle at 80% 0%, oklch(0.72 0.12 245 / 0.18), transparent 38%),
+    oklch(0.115 0.01 230);
+  background-size: 42px 42px, 42px 42px, auto, auto, auto;
+  animation: fade-in 360ms var(--ease) both;
+}
+.doc-portal-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.doc-portal-head h3 {
+  margin: 8px 0 6px;
+  font-size: 28px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+.doc-portal-head p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ink-mute);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.portal-close {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 99px;
+  color: var(--ink-mute);
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(0,0,0,0.2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.portal-close:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
+.portal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.6fr);
+  gap: 14px;
+}
+.drop-zone {
+  min-height: 260px;
+  border-radius: var(--r-lg);
+  border: 1.5px dashed oklch(0.88 0.12 215 / 0.36);
+  background: rgba(0,0,0,0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 28px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease), border-color 160ms var(--ease), background 160ms var(--ease);
+}
+.drop-zone:hover,
+.drop-zone.dragging {
+  transform: translateY(-2px);
+  border-color: var(--lime);
+  background: oklch(0.88 0.12 215 / 0.08);
+}
+.drop-orbit {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--lime);
+  background:
+    radial-gradient(circle, var(--lime-soft), transparent 68%),
+    rgba(255,255,255,0.035);
+  border: 1px solid oklch(0.88 0.12 215 / 0.24);
+  margin-bottom: 14px;
+}
+.drop-zone h4 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.drop-zone p {
+  margin: 0;
+  max-width: 48ch;
+  color: var(--ink-mute);
+  font-size: 13.5px;
+}
+.drop-formats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 18px;
+}
+.drop-formats span {
+  padding: 5px 8px;
+  border-radius: 99px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--lime);
+  background: var(--lime-soft);
+}
+.portal-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.portal-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.portal-stat {
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--card-edge);
+  background: rgba(0,0,0,0.2);
+}
+.portal-stat strong {
+  display: block;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink);
+}
+.portal-stat span {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.portal-webhook {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: rgba(0,0,0,0.2);
+  border: 1px solid var(--card-edge);
+}
+.portal-webhook span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
+.portal-webhook input {
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--card-edge);
+  padding: 0 10px;
+}
+.source-types {
+  display: grid;
+  gap: 8px;
+}
+.source-types div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  border-radius: var(--r-sm);
+  background: rgba(255,255,255,0.035);
+  border: 1px solid var(--card-edge);
+  padding: 0 11px;
+  color: var(--ink-mid);
+  font-size: 12.5px;
+}
+.source-types svg { color: var(--lime); }
+.portal-queue {
+  margin-top: 14px;
+  border-radius: var(--r-lg);
+  background: rgba(0,0,0,0.18);
+  border: 1px solid var(--card-edge);
+  overflow: hidden;
+}
+.portal-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--card-edge);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.portal-queue-head button {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+  color: var(--ink-mute);
+}
+.portal-queue-head button:disabled { opacity: 0.35; cursor: not-allowed; }
+.queue-list {
+  display: grid;
+}
+.queue-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+}
+.queue-row:first-child { border-top: none; }
+.queue-row strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.queue-row em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.queue-row > span:last-child {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+.queue-empty {
+  padding: 18px 14px;
+  color: var(--ink-faint);
+  font-size: 13px;
 }
 .doc-card {
   background: var(--card-hi);
@@ -1731,6 +1974,7 @@ a { color: inherit; text-decoration: none; }
   .dash-row { grid-template-columns: 1fr; }
   .task-grid { grid-template-columns: 1fr; }
   .rag-console { grid-template-columns: 1fr; }
+  .portal-grid { grid-template-columns: 1fr; }
   .doc-grid, .mem-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {

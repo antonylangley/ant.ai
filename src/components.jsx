@@ -954,21 +954,35 @@ const DOCS = [
 
 function DocsView({ onOpenChat }) {
   const [uploads, setUploads] = useState([]);
-  const [webhook, setWebhook] = useState("http://localhost:5678/webhook/ant-ai-rag");
+  const [indexTarget, setIndexTarget] = useState("Local RAG index");
+  const [portalOpen, setPortalOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
   const addFiles = (files) => {
     const incoming = Array.from(files || []).map((file, index) => ({
       id: `${Date.now()}_${index}`,
       title: file.name,
       kind: file.name.split(".").pop()?.toLowerCase() || "file",
-      preview: "Queued locally. Next step: send this to n8n for chunking, embeddings, source metadata, and retrieval.",
+      preview: "Queued locally. Next step: parse, chunk, embed, and make this available for cited retrieval.",
       edited: "just now",
       size: file.size > 1000000 ? `${(file.size / 1000000).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1000))} KB`,
       status: "queued",
     }));
     setUploads(items => [...incoming, ...items]);
+    if (incoming.length) setPortalOpen(true);
   };
   const docs = [...uploads, ...DOCS];
+  const totalQueuedSize = uploads.reduce((sum, item) => {
+    const match = String(item.size || "").match(/([\d.]+)\s*(KB|MB)/i);
+    if (!match) return sum;
+    const value = Number(match[1]);
+    return sum + (match[2].toUpperCase() === "MB" ? value * 1000 : value);
+  }, 0);
+  const portalStats = [
+    { label: "Queued", value: uploads.length },
+    { label: "Indexed", value: DOCS.length },
+    { label: "Approx KB", value: Math.round(totalQueuedSize) },
+  ];
 
   return (
     <>
@@ -979,11 +993,86 @@ function DocsView({ onOpenChat }) {
           <span><strong>{uploads.length}</strong> QUEUED</span>
         </div>
       </div>
+      {portalOpen && (
+        <div className="doc-portal">
+          <div className="doc-portal-head">
+            <div>
+              <div className="rag-kicker"><Icon name="database" size={14} /> Source portal</div>
+              <h3>Drop knowledge into Ant.AI.</h3>
+              <p>Stage documents here before they enter the RAG pipeline. The handoff is visible, reviewable, and source-first.</p>
+            </div>
+            <button className="portal-close" onClick={() => setPortalOpen(false)}>Close</button>
+          </div>
+          <div className="portal-grid">
+            <div
+              className={`drop-zone ${dragging ? "dragging" : ""}`}
+              onDragOver={e => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={e => {
+                e.preventDefault();
+                setDragging(false);
+                addFiles(e.dataTransfer.files);
+              }}
+              onClick={() => fileRef.current?.click()}
+            >
+              <div className="drop-orbit">
+                <Icon name="upload" size={28} />
+              </div>
+              <h4>Drag files here</h4>
+              <p>PDFs, markdown, notes, docs, CSVs, JSON, and application pages. Click anywhere in this area to browse.</p>
+              <div className="drop-formats">
+                <span>PDF</span><span>MD</span><span>DOCX</span><span>TXT</span><span>CSV</span><span>JSON</span>
+              </div>
+            </div>
+            <div className="portal-side">
+              <div className="portal-stat-grid">
+                {portalStats.map(stat => (
+                  <div className="portal-stat" key={stat.label}>
+                    <strong>{stat.value}</strong>
+                    <span>{stat.label}</span>
+                  </div>
+                ))}
+              </div>
+              <label className="portal-webhook">
+                <span>Index target</span>
+                <input value={indexTarget} onChange={e => setIndexTarget(e.target.value)} />
+              </label>
+              <div className="source-types">
+                <div><Icon name="docs" size={15} /><span>Course docs</span></div>
+                <div><Icon name="link" size={15} /><span>Admissions pages</span></div>
+                <div><Icon name="code" size={15} /><span>Project specs</span></div>
+              </div>
+            </div>
+          </div>
+          <div className="portal-queue">
+            <div className="portal-queue-head">
+              <span>Queued for indexing</span>
+              <button onClick={() => setUploads([])} disabled={!uploads.length}>Clear queue</button>
+            </div>
+            {uploads.length ? (
+              <div className="queue-list">
+                {uploads.map(item => (
+                  <div className="queue-row" key={item.id}>
+                    <span className={`doc-kind ${item.kind}`}>{item.kind}</span>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <em>{item.preview}</em>
+                    </div>
+                    <span>{item.size}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="queue-empty">No files queued yet. Drop something in and it will appear here.</div>
+            )}
+          </div>
+        </div>
+      )}
       <div className="rag-console">
         <div className="rag-main">
           <div className="rag-kicker"><Icon name="database" size={14} /> RAG intake</div>
           <h3>Build Ant.AI's source library.</h3>
-          <p>Add PDFs, notes, syllabi, application pages, and project docs here. This is the front door for a future n8n workflow that chunks, embeds, and returns cited context.</p>
+          <p>Add PDFs, notes, syllabi, application pages, and project docs here. Open the upload portal to stage sources for a future RAG pipeline.</p>
           <div className="rag-actions">
             <input
               ref={fileRef}
@@ -993,9 +1082,9 @@ function DocsView({ onOpenChat }) {
               onChange={e => addFiles(e.target.files)}
               hidden
             />
-            <button className="rag-primary" onClick={() => fileRef.current?.click()}>
+            <button className="rag-primary" onClick={() => setPortalOpen(true)}>
               <Icon name="upload" size={15} />
-              <span>Add docs</span>
+              <span>Upload documents</span>
             </button>
             <button className="rag-secondary" onClick={onOpenChat}>
               <Icon name="code" size={15} />
@@ -1005,11 +1094,12 @@ function DocsView({ onOpenChat }) {
         </div>
         <div className="rag-side">
           <label>
-            <span>n8n webhook</span>
-            <input value={webhook} onChange={e => setWebhook(e.target.value)} />
+            <span>Index target</span>
+            <input value={indexTarget} onChange={e => setIndexTarget(e.target.value)} />
           </label>
           <div className="rag-pipeline">
             <span>Upload</span>
+            <span>Parse</span>
             <span>Chunk</span>
             <span>Embed</span>
             <span>Retrieve</span>

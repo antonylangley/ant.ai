@@ -59,8 +59,8 @@ Deadline-style requests call `/api/research-deadline`, which uses OpenAI's web s
 The Docs tab includes the first UI pass for a RAG intake flow:
 
 - local file picker and queued-doc UI
-- editable n8n webhook field
-- upload → chunk → embed → retrieve pipeline labels
+- editable index target field
+- upload → parse → chunk → embed → retrieve pipeline labels
 - a Developer-mode shortcut for planning the workflow
 
-The UI is ready for a backend upload endpoint or n8n webhook integration, but document embedding/vector retrieval is not implemented yet.
+The UI is ready for a backend upload endpoint and RAG index integration, but document embedding/vector retrieval is not implemented yet.
