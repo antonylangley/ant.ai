@@ -10,6 +10,8 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "landing": "chat"
 }/*EDITMODE-END*/;
 
+const BACKEND_API_BASE = "http://localhost:8000";
+
 // ------------------------------------------------------------
 // Intent + reply (mock)
 // ------------------------------------------------------------
@@ -190,6 +192,7 @@ function App() {
   const [chatMode, setChatMode] = useState("planner");
   const [modelChoice, setModelChoice] = useState("balanced");
   const [messages, setMessages] = useState([]);
+  const [conversationId, setConversationId] = useState(null);
   const [isTyping, setIsTyping] = useState(false);
   const [addedEvents, setAddedEvents] = useState([]);
   const [calendarFocusDate, setCalendarFocusDate] = useState(null);
@@ -259,59 +262,68 @@ function App() {
     let text = (typeof input === "string" ? input : draft).trim();
     if (!text) return;
 
-    // Sending always switches to chat
     if (view !== "chat") setView("chat");
 
     const uid = `m_${Date.now()}_u`;
     const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const history = messages
-      .filter(m => m.kind === "text" || m.kind === "calendar")
-      .map(m => ({ role: m.role, content: m.content || "" }));
-    setMessages(p => [...p, { id: uid, role: "user", kind: "text", content: text, time }]);
+
+    setMessages(p => [...p, {
+      id: uid,
+      role: "user",
+      kind: "text",
+      content: text,
+      time
+    }]);
+
     setDraft("");
     setIsTyping(true);
 
-    let timeoutId = null;
     try {
-      const researching = shouldResearchDeadline(text);
-      const controller = new AbortController();
-      timeoutId = window.setTimeout(() => controller.abort(), researching ? 42000 : 70000);
-      const res = await fetch(researching ? "/api/research-deadline" : "/api/chat", {
+      const res = await fetch(`${BACKEND_API_BASE}/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history, mode: chatMode, model: modelChoice }),
-        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          conversation_id: conversationId,
+          message: text
+        })
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401 || data.needsKey) {
-        setShowKeyDialog(true);
-        throw new Error("Paste your OpenAI API key to connect GPT.");
-      }
-      if (!res.ok) throw new Error(data.error || "GPT request failed.");
 
-      const isCal = researching ? Boolean(data.event) : (detectCal(text) || Boolean(data.event));
-      const reply = data.reply || mockReply(text);
-      const rtime = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      if (isCal) {
-        const events = data.event ? [data.event] : mockEvents(text);
-        setMessages(p => [
-          ...p,
-          { id: `m_${Date.now()}_a`, role: "assistant", kind: "text", content: reply, time: rtime },
-          ...events.map((event, index) => ({
-            id: `m_${Date.now()}_cal_${index}`,
-            role: "assistant",
-            kind: "calendar",
-            content: index === 0 ? `${events.length} draft${events.length === 1 ? "" : "s"} ready to review.` : "",
-            time: rtime,
-            event,
-          })),
-        ]);
-      } else {
-        setMessages(p => [...p, { id: `m_${Date.now()}_a`, role: "assistant", kind: "text", content: reply, time: rtime }]);
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || "Ant.AI backend request failed.");
       }
+
+      setConversationId(data.conversation_id);
+
+      const rtime = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+      const sourceText = data.sources && data.sources.length
+        ? "\n\nSources:\n" + data.sources
+            .map((source, index) => {
+              const similarity = typeof source.similarity === "number"
+                ? source.similarity.toFixed(3)
+                : "N/A";
+
+              return `${index + 1}. ${source.preview} (similarity: ${similarity})`;
+            })
+            .join("\n")
+        : "";
+
+      setMessages(p => [...p, {
+        id: `m_${Date.now()}_a`,
+        role: "assistant",
+        kind: "text",
+        content: `${data.answer || "No answer returned."}${sourceText}`,
+        time: rtime
+      }]);
+
     } catch (err) {
       const aid = `m_${Date.now()}_err`;
       const rtime = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
       setMessages(p => [...p, {
         id: aid,
         role: "assistant",
@@ -319,14 +331,15 @@ function App() {
         content: friendlyChatError(err.message),
         time: rtime,
       }]);
+
     } finally {
-      if (timeoutId) window.clearTimeout(timeoutId);
       setIsTyping(false);
     }
   }
 
   function newChat() {
     setMessages([]);
+    setConversationId(null);
     setDraft("");
     setEventStatuses({});
     setAddedEvents([]);
