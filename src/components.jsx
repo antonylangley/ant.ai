@@ -955,6 +955,7 @@ const DOCS = [
 
 function DocsView({ onOpenChat }) {
   const [uploads, setUploads] = useState([]);
+  const [backendDocs, setBackendDocs] = useState([]);
   const [portalOpen, setPortalOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
@@ -1001,6 +1002,7 @@ function DocsView({ onOpenChat }) {
     for (const item of incoming) {
       try {
         const result = await uploadFileToBackend(item.file);
+        await loadBackendDocs();
 
         setUploads(items => items.map(upload => (
           upload.id === item.id
@@ -1025,7 +1027,37 @@ function DocsView({ onOpenChat }) {
       }
     }
   };
-  const docs = [...uploads, ...DOCS];
+
+  const loadBackendDocs = async () => {
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/documents`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not load documents.");
+      }
+
+      setBackendDocs(data.documents || []);
+    } catch (error) {
+      console.error("Could not load backend docs:", error);
+    }
+  };
+
+  useEffect(() => {
+    loadBackendDocs();
+  }, []);
+
+  const indexedDocs = backendDocs.map(doc => ({
+    id: doc.id,
+    title: doc.title || doc.file_name,
+    kind: (doc.file_name || doc.title || "file").split(".").pop()?.toLowerCase() || "file",
+    preview: "Indexed in Supabase and available for RAG retrieval.",
+    edited: doc.created_at ? new Date(doc.created_at).toLocaleString() : "recently",
+    size: "indexed",
+    status: "indexed",
+  }));
+
+  const docs = [...uploads, ...indexedDocs, ...DOCS];
   const totalQueuedSize = uploads.reduce((sum, item) => {
     const match = String(item.size || "").match(/([\d.]+)\s*(KB|MB)/i);
     if (!match) return sum;
@@ -1033,8 +1065,8 @@ function DocsView({ onOpenChat }) {
     return sum + (match[2].toUpperCase() === "MB" ? value * 1000 : value);
   }, 0);
   const portalStats = [
-    { label: "Queued", value: uploads.length },
-    { label: "Indexed", value: DOCS.length },
+    { label: "Queued", value: uploads.filter(item => item.status === "uploading").length },
+    { label: "Indexed", value: backendDocs.length },
     { label: "Approx KB", value: Math.round(totalQueuedSize) },
   ];
 
@@ -1043,8 +1075,8 @@ function DocsView({ onOpenChat }) {
       <div className="page-head">
         <h2>Docs</h2>
         <div className="stats">
-          <span><strong>{DOCS.length}</strong> INDEXED</span>
-          <span><strong>{uploads.length}</strong> QUEUED</span>
+          <span><strong>{backendDocs.length}</strong> INDEXED</span>
+          <span><strong>{uploads.filter(item => item.status === "uploading").length}</strong> QUEUED</span>
           <button className="page-head-action" onClick={() => setPortalOpen(true)}>
             <Icon name="upload" size={13} />
             Upload
