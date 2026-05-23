@@ -393,6 +393,7 @@ function App() {
   const [conversations, setConversations] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
   const [addedEvents, setAddedEvents] = useState([]);
+  const [savedCalendarEvents, setSavedCalendarEvents] = useState([]);
   const [calendarFocusDate, setCalendarFocusDate] = useState(null);
   const [eventStatuses, setEventStatuses] = useState({});
   const [apiKeyConfigured, setApiKeyConfigured] = useState(true);
@@ -494,6 +495,7 @@ function App() {
 
   useEffect(() => {
     loadConversations();
+    loadCalendarEvents();
 
     const retry = window.setTimeout(() => {
       loadConversations();
@@ -501,6 +503,7 @@ function App() {
 
     const onFocus = () => {
       loadConversations();
+      loadCalendarEvents();
     };
 
     window.addEventListener("focus", onFocus);
@@ -510,6 +513,84 @@ function App() {
       window.removeEventListener("focus", onFocus);
     };
   }, []);
+
+  async function loadCalendarEvents() {
+    try {
+      const res = await fetch(`${BACKEND_API_BASE}/calendar/events`);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || "Could not load calendar events.");
+      }
+
+      setSavedCalendarEvents((data.events || []).map(e => ({
+        ...e,
+        start: e.start_time || e.start,
+        allDay: e.all_day ?? e.allDay,
+      })));
+    } catch (err) {
+      console.error("Could not load calendar events:", err);
+    }
+  }
+
+  async function saveCalendarEvent(event, sourceMessageId) {
+    const safeConversationId = sanitizeConversationId(conversationId);
+    const body = {
+      title: event.title,
+      start: event.start,
+      duration: event.duration || "1 hr",
+      location: event.location,
+      attendees: event.attendees,
+      description: event.description,
+      allDay: Boolean(event.allDay),
+      conversation_id: safeConversationId,
+      source_message: sourceMessageId || event.title,
+      metadata: {
+        source: "assistant",
+        source_message_id: sourceMessageId,
+      },
+    };
+
+    const res = await fetch(`${BACKEND_API_BASE}/calendar/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      throw new Error(data.detail || data.error || "Could not save calendar event.");
+    }
+
+    const createdEvent = data.event;
+    return {
+      ...createdEvent,
+      start: createdEvent.start_time || createdEvent.start,
+      allDay: createdEvent.all_day ?? createdEvent.allDay,
+    };
+  }
+
+  async function deleteSavedCalendarEvent(eventId) {
+    if (!eventId) return;
+
+    try {
+      const res = await fetch(`${BACKEND_API_BASE}/calendar/events/${eventId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || "Could not delete calendar event.");
+      }
+
+      setSavedCalendarEvents(events => events.filter(event => event.id !== eventId));
+    } catch (err) {
+      console.error("Could not delete calendar event:", err);
+    }
+  }
 
   async function send(input) {
     const text = (typeof input === "string" ? input : draft).trim();
@@ -694,24 +775,37 @@ function App() {
     )));
   }
 
-  function handleAddEvent(id, updatedEvent) {
+  async function handleAddEvent(id, updatedEvent) {
     const m = findCalendarMessage(id);
     const event = updatedEvent || m?.event;
 
-    if (event) {
-      patchCalendarMessage(id, event);
-      setCalendarFocusDate(event.start);
-      setEventStatuses(statuses => ({ ...statuses, [id]: "added" }));
+    if (!event) return;
+
+    patchCalendarMessage(id, event);
+    setCalendarFocusDate(event.start);
+    setEventStatuses(statuses => ({ ...statuses, [id]: "added" }));
+
+    try {
+      const savedEvent = await saveCalendarEvent(event, id);
+      setSavedCalendarEvents(events => {
+        return events.some(existing => existing.id === savedEvent.id)
+          ? events
+          : [...events, savedEvent];
+      });
+      addAssistantNote(event?.title
+        ? `Added "${event.title}" to your saved calendar.`
+        : "Added that event to your saved calendar.");
+    } catch (err) {
+      console.error("Could not persist calendar event:", err);
       setAddedEvents(events => (
         events.some(event => event.messageId === id)
           ? events
           : [...events, { ...event, messageId: id }]
       ));
+      addAssistantNote(event?.title
+        ? `Added "${event.title}" to the in-app calendar, but persistence failed.`
+        : "Added that event to the in-app calendar, but persistence failed.");
     }
-
-    addAssistantNote(event?.title
-      ? `Added "${event.title}" to the in-app calendar. Open Calendar to jump to it.`
-      : "Added that event to the in-app calendar.");
   }
 
   function handleEditEvent(id, updatedEvent) {
@@ -831,6 +925,7 @@ function App() {
               today={today}
               addedEvents={addedEvents}
               focusDate={calendarFocusDate}
+              onDeleteEvent={deleteSavedCalendarEvent}
             />
           )}
 

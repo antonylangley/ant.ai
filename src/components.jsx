@@ -711,12 +711,12 @@ function buildMonthEvents(today) {
   return map;
 }
 
-function CalendarView({ today, onAskAntony, addedEvents = [], focusDate = null }) {
+function CalendarView({ today, addedEvents = [], focusDate = null, onDeleteEvent }) {
   const [monthCursor, setMonthCursor] = useState(() => new Date(today));
   const [selected, setSelected] = useState(dateKey(today));
   const events = useMemo(() => {
-    const map = buildMonthEvents(today);
-    addedEvents.forEach(event => {
+    const map = {};
+    (addedEvents || []).forEach(event => {
       const date = new Date(event.start);
       const key = dateKey(date);
       const time = event.allDay
@@ -724,11 +724,11 @@ function CalendarView({ today, onAskAntony, addedEvents = [], focusDate = null }
         : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
       map[key] = [
         ...(map[key] || []),
-        { t: time, ti: event.title, tag: "lime", source: "draft" },
+        { t: time, ti: event.title, tag: "lime", source: event.source || "calendar", id: event.id },
       ];
     });
     return map;
-  }, [today, addedEvents]);
+  }, [addedEvents]);
 
   useEffect(() => {
     if (!focusDate) return;
@@ -841,6 +841,15 @@ function CalendarView({ today, onAskAntony, addedEvents = [], focusDate = null }
                 <span className="t">{e.t === "all" ? "All day" : e.t}</span>
                 <span className="ti">{e.ti}</span>
                 {e.tag && <span className={`pill ${e.tag === "focus" ? "focus" : ""}`}>{e.tag || "—"}</span>}
+                {e.id && onDeleteEvent && (
+                  <button
+                    type="button"
+                    className="calendar-event-delete"
+                    onClick={(ev) => { ev.stopPropagation(); onDeleteEvent?.(e.id); }}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             ))
           )}
