@@ -73,6 +73,19 @@ class CalendarDraftResponse(BaseModel):
     memories_used: list[dict] = []
 
 
+class CalendarEventCreateRequest(BaseModel):
+    title: str
+    start: str
+    duration: str = "1 hr"
+    location: Optional[str] = None
+    attendees: Optional[str] = None
+    description: str = ""
+    allDay: bool = False
+    conversation_id: Optional[str] = None
+    source_message: Optional[str] = None
+    metadata: dict = {}
+
+
 @app.get("/health")
 def health():
     return {
@@ -353,6 +366,96 @@ def draft_calendar_event(req: CalendarDraftRequest):
         "event": event,
         "sources": sources,
         "memories_used": memories,
+    }
+
+
+@app.get("/calendar/events")
+def list_calendar_events():
+    result = (
+        supabase
+        .table("calendar_events")
+        .select("*")
+        .eq("status", "active")
+        .order("start_time", desc=False)
+        .execute()
+    )
+
+    return {
+        "events": result.data or []
+    }
+
+
+@app.post("/calendar/events")
+def create_calendar_event(req: CalendarEventCreateRequest):
+    conversation_id = req.conversation_id if is_valid_uuid(req.conversation_id) else None
+
+    result = (
+        supabase
+        .table("calendar_events")
+        .insert({
+            "title": req.title,
+            "start_time": req.start,
+            "duration": req.duration,
+            "location": req.location,
+            "attendees": req.attendees,
+            "description": req.description,
+            "all_day": req.allDay,
+            "conversation_id": conversation_id,
+            "source_message": req.source_message,
+            "metadata": req.metadata or {},
+            "status": "active",
+        })
+        .execute()
+    )
+
+    return {
+        "event": result.data[0] if result.data else None
+    }
+
+
+@app.get("/calendar/events/{event_id}")
+def get_calendar_event(event_id: str):
+    if not is_valid_uuid(event_id):
+        raise HTTPException(status_code=400, detail="Invalid event_id.")
+
+    result = (
+        supabase
+        .table("calendar_events")
+        .select("*")
+        .eq("id", event_id)
+        .execute()
+    )
+
+    events = result.data or []
+
+    if not events:
+        raise HTTPException(status_code=404, detail="Calendar event not found.")
+
+    return {
+        "event": events[0]
+    }
+
+
+@app.delete("/calendar/events/{event_id}")
+def delete_calendar_event(event_id: str):
+    if not is_valid_uuid(event_id):
+        raise HTTPException(status_code=400, detail="Invalid event_id.")
+
+    result = (
+        supabase
+        .table("calendar_events")
+        .update({
+            "status": "deleted",
+            "updated_at": datetime.now().isoformat(),
+        })
+        .eq("id", event_id)
+        .execute()
+    )
+
+    return {
+        "message": "Calendar event deleted.",
+        "event_id": event_id,
+        "result": result.data,
     }
 
 
