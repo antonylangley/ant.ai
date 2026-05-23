@@ -1355,6 +1355,56 @@ function TypewriterText({ text, animate = false }) {
   );
 }
 
+function SourceLogPill({ sources = [] }) {
+  if (!sources.length) return null;
+
+  const formatSimilarity = (value) => {
+    if (typeof value !== "number") return "N/A";
+    return value.toFixed(3);
+  };
+
+  return (
+    <div className="source-log">
+      <button className="source-log-trigger">
+        <Icon name="database" size={13} />
+        <span>{sources.length} source{sources.length === 1 ? "" : "s"}</span>
+      </button>
+
+      <div className="source-log-popover">
+        <div className="source-log-head">
+          <span>Retrieval log</span>
+          <em>{sources.length} matched</em>
+        </div>
+
+        <div className="source-log-list">
+          {sources.map((source, index) => (
+            <div className="source-log-item" key={source.chunk_id || index}>
+              <div className="source-log-item-top">
+                <span>Source {index + 1}</span>
+                <em>
+                  {source.retrieval_type === "filename_match"
+                    ? "filename"
+                    : "vector"}
+                  {" · "}
+                  {formatSimilarity(source.similarity)}
+                </em>
+              </div>
+
+              {source.file_name && (
+                <div className="source-log-file">
+                  {source.file_name}
+                </div>
+              )}
+
+              <p>{source.preview || "No preview available."}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ChatTyping() {
   return (
     <div className="chat-turn assistant">
@@ -1599,7 +1649,12 @@ function ChatShell({
               {messages.map(m => (
                 <ChatTurn key={m.id} role={m.role} name={m.role === "user" ? "Antony" : "Ant.AI"} time={m.time}>
                   {m.kind === "text" && (
-                    <TypewriterText text={m.content} animate={m.role === "assistant"} />
+                    <>
+                      <TypewriterText text={m.content} animate={m.role === "assistant"} />
+                      {m.role === "assistant" && (
+                        <SourceLogPill sources={m.sources || []} />
+                      )}
+                    </>
                   )}
                   {m.kind === "calendar" && (
                     <>
@@ -1640,5 +1695,5 @@ function ChatShell({
 Object.assign(window, {
   Icon, AppShell, AskCard, AgendaCard, UpcomingCard, GoalsCard, FocusCard, InsightsCard,
   TodayDashboard, EventSlip, ChatThread, CalendarView, TasksView, DocsView, MemoryView,
-  ChatTurn, ChatTyping, PillComposer, ChatShell,
+  ChatTurn, ChatTyping, PillComposer, ChatShell, SourceLogPill,
 });

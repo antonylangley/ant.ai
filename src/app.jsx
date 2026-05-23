@@ -324,6 +324,7 @@ function App() {
         role: msg.role,
         kind: "text",
         content: msg.content,
+        sources: [],
         time: new Date(msg.created_at).toLocaleTimeString([], {
           hour: "numeric",
           minute: "2-digit",
@@ -417,15 +418,14 @@ function App() {
         minute: "2-digit"
       });
 
-      const sourceText = buildSourceText(data.sources);
-
       setMessages(prev => [
         ...prev,
         {
           id: `m_${Date.now()}_a`,
           role: "assistant",
           kind: "text",
-          content: `${data.answer || "No answer returned."}${sourceText}`,
+          content: data.answer || "No answer returned.",
+          sources: data.sources || [],
           time: rtime
         }
       ]);
