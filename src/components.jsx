@@ -1258,11 +1258,22 @@ function DocsView({ onOpenChat }) {
       <div className="doc-grid">
         {docs.length ? (
           docs.map((d, i) => (
-            <button
-              className={`doc-card ${d.status === "error" ? "error" : ""}`}
+            <div
+              className={`doc-card ${d.status === "error" ? "error" : ""} ${d.id ? "clickable" : ""}`}
               key={d.id || d.documentId || d.title || i}
+              role={d.id ? "button" : undefined}
+              tabIndex={d.id ? 0 : undefined}
               onClick={() => {
-                if (d.source === "backend") openDocument(d);
+                console.log("Clicked doc card:", d);
+                if (d.id) {
+                  openDocument(d);
+                }
+              }}
+              onKeyDown={e => {
+                if ((e.key === "Enter" || e.key === " ") && d.id) {
+                  e.preventDefault();
+                  openDocument(d);
+                }
               }}
             >
               <div className="doc-card-head">
@@ -1277,19 +1288,32 @@ function DocsView({ onOpenChat }) {
                 <span>Edited <strong>{d.edited}</strong></span>
               </div>
 
-              {d.source === "backend" && (
-                <button
-                  className="doc-card-delete"
-                  onClick={e => {
-                    e.stopPropagation();
-                    deleteDocument(d.id);
-                  }}
-                  disabled={deleteBusyId === d.id}
-                >
-                  {deleteBusyId === d.id ? "Deleting..." : "Delete"}
-                </button>
+              {d.id && (
+                <div className="doc-card-actions">
+                  <button
+                    className="doc-card-manage"
+                    onClick={e => {
+                      e.stopPropagation();
+                      console.log("Manage clicked:", d);
+                      openDocument(d);
+                    }}
+                  >
+                    Manage
+                  </button>
+
+                  <button
+                    className="doc-card-delete"
+                    onClick={e => {
+                      e.stopPropagation();
+                      deleteDocument(d.id);
+                    }}
+                    disabled={deleteBusyId === d.id}
+                  >
+                    {deleteBusyId === d.id ? "Deleting..." : "Delete"}
+                  </button>
+                </div>
               )}
-            </button>
+            </div>
           ))
         ) : (
           <div className="docs-empty-state">
