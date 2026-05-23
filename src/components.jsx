@@ -1685,7 +1685,7 @@ function ChatTyping() {
 }
 
 // Reusable composer (used both in empty state and chat dock)
-function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = false }) {
+function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = false, onVoiceClick }) {
   const ref = useRef(null);
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
   useLayoutEffect(() => {
@@ -1715,7 +1715,7 @@ function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = fals
         onKeyDown={handleKey}
       />
       <div className="pill-right">
-        <button className="pill-tool" title="Voice">
+        <button className="pill-tool" title="Voice" onClick={onVoiceClick}>
           <Icon name="mic" size={14} />
         </button>
         <button
@@ -1732,6 +1732,139 @@ function PillComposer({ value, onChange, onSubmit, placeholder, autoFocus = fals
 // ------------------------------------------------------------
 // ChatShell — fullscreen chat-first view (the landing screen)
 // ------------------------------------------------------------
+function JarvisVoiceWindow({ open, onClose, onSubmit }) {
+  const [phase, setPhase] = useState("idle");
+  const [transcript, setTranscript] = useState("");
+  const [supportMessage, setSupportMessage] = useState("");
+  const recognitionRef = useRef(null);
+  const speakingTimer = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      recognitionRef.current?.stop?.();
+      window.clearTimeout(speakingTimer.current);
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  const startListening = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    setSupportMessage("");
+    if (!SpeechRecognition) {
+      setPhase("listening");
+      setSupportMessage("Browser voice capture is not available here yet. Type a command below or wire your speech backend into this panel.");
+      return;
+    }
+
+    recognitionRef.current?.stop?.();
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+    recognition.onstart = () => setPhase("listening");
+    recognition.onerror = () => {
+      setPhase("idle");
+      setSupportMessage("Mic capture could not start. Check browser permission, then try again.");
+    };
+    recognition.onresult = (event) => {
+      const text = Array.from(event.results)
+        .map(result => result[0]?.transcript || "")
+        .join(" ")
+        .trim();
+      setTranscript(text);
+    };
+    recognition.onend = () => setPhase(current => current === "listening" ? "idle" : current);
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const stopListening = () => {
+    recognitionRef.current?.stop?.();
+    setPhase("idle");
+  };
+
+  const previewResponse = () => {
+    setPhase("speaking");
+    window.clearTimeout(speakingTimer.current);
+    speakingTimer.current = window.setTimeout(() => setPhase("idle"), 2400);
+  };
+
+  const sendTranscript = () => {
+    const text = transcript.trim();
+    if (!text) return;
+    onSubmit?.(text);
+    onClose?.();
+  };
+
+  const phaseLabel = {
+    idle: "Standing by",
+    listening: "Listening",
+    thinking: "Processing",
+    speaking: "Speaking",
+  }[phase];
+
+  return (
+    <div className="jarvis-overlay" role="dialog" aria-modal="true" aria-label="Voice console">
+      <div className="jarvis-window">
+        <div className="jarvis-grid" />
+        <header className="jarvis-head">
+          <div>
+            <span className="jarvis-kicker">Voice console</span>
+            <h2>Ant.AI speech mode</h2>
+          </div>
+          <button className="jarvis-close" onClick={onClose} aria-label="Close">x</button>
+        </header>
+
+        <div className={`jarvis-orb phase-${phase}`}>
+          <span className="jarvis-wave wave-a" />
+          <span className="jarvis-wave wave-b" />
+          <span className="jarvis-ring" />
+          <span className="jarvis-core" />
+        </div>
+
+        <div className="jarvis-status">
+          <span className={`jarvis-status-dot phase-${phase}`} />
+          <span>{phaseLabel}</span>
+        </div>
+
+        <div className="jarvis-transcript">
+          <label>Command</label>
+          <textarea
+            value={transcript}
+            onChange={e => setTranscript(e.target.value)}
+            placeholder="Speak or type a command for Ant.AI..."
+          />
+          {supportMessage && <p>{supportMessage}</p>}
+        </div>
+
+        <div className="jarvis-controls">
+          {phase === "listening" ? (
+            <button className="jarvis-primary" onClick={stopListening}>
+              <Icon name="mic" size={14} />
+              Stop
+            </button>
+          ) : (
+            <button className="jarvis-primary" onClick={startListening}>
+              <Icon name="mic" size={14} />
+              Listen
+            </button>
+          )}
+          <button onClick={sendTranscript} disabled={!transcript.trim()}>
+            <Icon name="send" size={14} />
+            Send to chat
+          </button>
+          <button onClick={previewResponse}>
+            <Icon name="spark" size={14} />
+            Demo pulse
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ChatShell({
   greeting,
   messages,
@@ -1762,6 +1895,7 @@ function ChatShell({
   const isDeveloper = mode === "developer";
   const threadRef = useRef(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const recentConversations = conversations.slice(0, 8);
 
@@ -1814,6 +1948,10 @@ function ChatShell({
           <button className={`chat-iconbtn gpt ${apiKeyConfigured ? "connected" : ""}`} onClick={onConfigureKey} title="Connect GPT">
             <Icon name="spark" size={14} />
             <span>{apiKeyConfigured ? "GPT connected" : "Connect GPT"}</span>
+          </button>
+          <button className="chat-iconbtn voice" onClick={() => setVoiceOpen(true)} title="Open voice console">
+            <Icon name="mic" size={14} />
+            <span>Voice</span>
           </button>
           <div className="history-menu">
             <button
@@ -1895,6 +2033,7 @@ function ChatShell({
             onChange={onChangeDraft}
             onSubmit={onSubmit}
             placeholder={isDeveloper ? "Brainstorm, design, or debug..." : "Message Ant.AI"}
+            onVoiceClick={() => setVoiceOpen(true)}
             autoFocus
           />
           <div className="chat-starters">
@@ -1946,6 +2085,7 @@ function ChatShell({
               value={draft}
               onChange={onChangeDraft}
               onSubmit={onSubmit}
+              onVoiceClick={() => setVoiceOpen(true)}
               placeholder={isDeveloper ? "Reply, paste code, or describe the project..." : "Reply…"}
             />
             <div className="chat-dock-meta">
@@ -1955,6 +2095,7 @@ function ChatShell({
           </div>
         </>
       )}
+      <JarvisVoiceWindow open={voiceOpen} onClose={() => setVoiceOpen(false)} onSubmit={onSubmit} />
     </div>
   );
 }
@@ -1963,5 +2104,5 @@ function ChatShell({
 Object.assign(window, {
   Icon, AppShell, AskCard, AgendaCard, UpcomingCard, GoalsCard, FocusCard, InsightsCard,
   TodayDashboard, EventSlip, ChatThread, CalendarView, TasksView, DocsView, MemoryView,
-  ChatTurn, ChatTyping, PillComposer, ChatShell, SourceLogPill,
+  ChatTurn, ChatTyping, PillComposer, JarvisVoiceWindow, ChatShell, SourceLogPill,
 });

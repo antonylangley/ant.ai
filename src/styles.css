@@ -2196,6 +2196,234 @@ a { color: inherit; text-decoration: none; }
 }
 .chat-iconbtn.dash:hover { background: rgba(255,255,255,0.1); }
 
+.chat-iconbtn.voice {
+  color: var(--lime);
+  border: 1px solid oklch(0.88 0.12 215 / 0.22);
+  background: oklch(0.88 0.12 215 / 0.06);
+}
+.chat-iconbtn.voice:hover {
+  background: oklch(0.88 0.12 215 / 0.12);
+  box-shadow: 0 0 24px oklch(0.88 0.12 215 / 0.14);
+}
+
+.jarvis-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 44%, oklch(0.62 0.12 215 / 0.16), transparent 34%),
+    rgba(0,0,0,0.72);
+  backdrop-filter: blur(18px);
+  animation: fade-in 220ms var(--ease) both;
+}
+.jarvis-window {
+  position: relative;
+  width: min(760px, 94vw);
+  min-height: min(680px, 90vh);
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid oklch(0.88 0.12 215 / 0.24);
+  background:
+    radial-gradient(circle at 50% 38%, oklch(0.64 0.14 215 / 0.16), transparent 30%),
+    linear-gradient(180deg, oklch(0.13 0.02 230 / 0.96), oklch(0.06 0 0 / 0.98));
+  box-shadow: 0 0 80px oklch(0.76 0.12 215 / 0.16), inset 0 1px 0 rgba(255,255,255,0.08);
+  padding: 28px;
+}
+.jarvis-grid {
+  position: absolute;
+  inset: -40%;
+  opacity: 0.46;
+  background-image:
+    linear-gradient(oklch(0.82 0.1 215 / 0.2) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(0.82 0.1 215 / 0.2) 1px, transparent 1px);
+  background-size: 42px 42px;
+  transform: perspective(700px) rotateX(62deg) translateY(18%);
+  animation: jarvis-grid-drift 12s linear infinite;
+  mask-image: radial-gradient(circle at center, black 0 38%, transparent 72%);
+}
+.jarvis-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+.jarvis-kicker {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.jarvis-head h2 {
+  margin: 5px 0 0;
+  font-size: clamp(24px, 3vw, 38px);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.jarvis-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink-mute);
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.04);
+}
+.jarvis-close:hover { color: var(--ink); background: rgba(255,255,255,0.08); }
+.jarvis-orb {
+  position: relative;
+  z-index: 1;
+  width: min(320px, 62vw);
+  aspect-ratio: 1;
+  margin: 34px auto 18px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 0 44px oklch(0.82 0.12 215 / 0.28));
+}
+.jarvis-core {
+  width: 42%;
+  aspect-ratio: 1;
+  border-radius: 44% 56% 52% 48% / 48% 42% 58% 52%;
+  background:
+    radial-gradient(circle at 36% 30%, rgba(255,255,255,0.96), transparent 10%),
+    radial-gradient(circle at 45% 35%, oklch(0.9 0.1 215), oklch(0.68 0.16 220) 54%, oklch(0.25 0.1 230) 100%);
+  box-shadow: inset -24px -24px 42px oklch(0.25 0.1 230 / 0.5), inset 18px 16px 36px rgba(255,255,255,0.12), 0 0 72px oklch(0.82 0.12 215 / 0.56);
+  animation: jarvis-blob 4.6s ease-in-out infinite;
+}
+.jarvis-ring,
+.jarvis-wave {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  border: 1px solid oklch(0.86 0.12 215 / 0.38);
+}
+.jarvis-ring {
+  box-shadow: inset 0 0 28px oklch(0.82 0.12 215 / 0.14), 0 0 28px oklch(0.82 0.12 215 / 0.14);
+  animation: jarvis-ring 8s linear infinite;
+}
+.jarvis-wave {
+  opacity: 0;
+  animation: jarvis-wave 3s ease-out infinite;
+}
+.jarvis-wave.wave-b { animation-delay: 1.15s; }
+.jarvis-orb.phase-listening .jarvis-core { animation-duration: 2.2s; }
+.jarvis-orb.phase-speaking .jarvis-core { animation-duration: 0.85s; }
+.jarvis-orb.phase-speaking .jarvis-wave { animation-duration: 1.35s; }
+.jarvis-status {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-mid);
+}
+.jarvis-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+.jarvis-status-dot.phase-listening,
+.jarvis-status-dot.phase-speaking {
+  background: var(--lime);
+  box-shadow: 0 0 18px var(--lime);
+}
+.jarvis-transcript {
+  position: relative;
+  z-index: 1;
+  margin: 26px auto 0;
+  width: min(560px, 100%);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 18px;
+  background: rgba(0,0,0,0.3);
+  padding: 14px;
+}
+.jarvis-transcript label {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.jarvis-transcript textarea {
+  display: block;
+  width: 100%;
+  min-height: 86px;
+  resize: vertical;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.jarvis-transcript p {
+  margin: 10px 0 0;
+  color: var(--ink-mute);
+  font-size: 12px;
+}
+.jarvis-controls {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.jarvis-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 99px;
+  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--ink-mid);
+  background: rgba(255,255,255,0.045);
+}
+.jarvis-controls button:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: oklch(0.88 0.12 215 / 0.28);
+}
+.jarvis-controls button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.jarvis-controls .jarvis-primary {
+  color: var(--accent-ink);
+  border-color: transparent;
+  background: var(--lime);
+}
+
+@keyframes jarvis-grid-drift {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 0 84px, 84px 0; }
+}
+@keyframes jarvis-blob {
+  0%, 100% { transform: scale(1) rotate(0deg); border-radius: 44% 56% 52% 48% / 48% 42% 58% 52%; }
+  35% { transform: scale(1.08) rotate(8deg); border-radius: 58% 42% 46% 54% / 42% 54% 46% 58%; }
+  68% { transform: scale(0.96) rotate(-6deg); border-radius: 48% 52% 60% 40% / 54% 44% 56% 46%; }
+}
+@keyframes jarvis-ring {
+  to { transform: rotate(360deg); }
+}
+@keyframes jarvis-wave {
+  0% { transform: scale(0.72); opacity: 0; }
+  18% { opacity: 0.65; }
+  100% { transform: scale(1.58); opacity: 0; }
+}
+
 /* Empty state */
 .chat-empty {
   flex: 1;
