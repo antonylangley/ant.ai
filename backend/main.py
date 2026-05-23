@@ -14,12 +14,12 @@ from rag import (
     chunk_text,
     create_document,
     save_document_chunks,
-    retrieve_relevant_chunks
+    retrieve_relevant_chunks,
 )
 from memory import (
     retrieve_memories,
     extract_memories_from_exchange,
-    save_memory
+    save_memory,
 )
 
 load_dotenv()
@@ -28,7 +28,12 @@ app = FastAPI(title="Ant.AI Backend")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -47,7 +52,7 @@ class ChatRequest(BaseModel):
 def health():
     return {
         "status": "ok",
-        "service": "Ant.AI Backend"
+        "service": "Ant.AI Backend",
     }
 
 
@@ -82,6 +87,43 @@ def list_memories():
     }
 
 
+@app.delete("/documents/{document_id}")
+def delete_document(document_id: str):
+    result = (
+        supabase
+        .table("documents")
+        .delete()
+        .eq("id", document_id)
+        .execute()
+    )
+
+    return {
+        "message": "Document deleted.",
+        "deleted_document_id": document_id,
+        "result": result.data,
+    }
+
+
+@app.delete("/documents")
+def delete_all_documents():
+    result = (
+        supabase
+        .table("documents")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000")
+        .execute()
+    )
+
+    return {
+        "message": "All documents deleted.",
+        "result": result.data,
+    }
+
+
+def delete_existing_document_by_filename(file_name: str):
+    supabase.table("documents").delete().eq("file_name", file_name).execute()
+
+
 def extract_text_from_pdf(file_bytes: bytes) -> str:
     reader = PdfReader(io.BytesIO(file_bytes))
     pages = []
@@ -104,24 +146,30 @@ def extract_text_from_upload(file: UploadFile, file_bytes: bytes) -> str:
 
     raise HTTPException(
         status_code=400,
-        detail="Unsupported file type. Upload .pdf, .txt, or .md."
+        detail="Unsupported file type. Upload .pdf, .txt, or .md.",
     )
 
 
 @app.post("/documents/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    file: UploadFile = File(...),
+    replace_existing: bool = True,
+):
     file_bytes = await file.read()
     text = extract_text_from_upload(file, file_bytes)
 
     if not text.strip():
         raise HTTPException(
             status_code=400,
-            detail="No text could be extracted from this file."
+            detail="No text could be extracted from this file.",
         )
+
+    if replace_existing:
+        delete_existing_document_by_filename(file.filename)
 
     document_id = create_document(
         title=file.filename,
-        file_name=file.filename
+        file_name=file.filename,
     )
 
     chunks = chunk_text(text, chunk_size=500, overlap=75)
@@ -130,16 +178,20 @@ async def upload_document(file: UploadFile = File(...)):
     return {
         "document_id": document_id,
         "file_name": file.filename,
-        "chunks_saved": chunk_count
+        "chunks_saved": chunk_count,
+        "replace_existing": replace_existing,
     }
 
 
-def create_conversation_if_needed(conversation_id: Optional[str], first_message: str) -> str:
+def create_conversation_if_needed(
+    conversation_id: Optional[str],
+    first_message: str,
+) -> str:
     if conversation_id:
         return conversation_id
 
     result = supabase.table("conversations").insert({
-        "title": first_message[:80]
+        "title": first_message[:80],
     }).execute()
 
     return result.data[0]["id"]
@@ -149,7 +201,7 @@ def save_chat_message(conversation_id: str, role: str, content: str):
     supabase.table("messages").insert({
         "conversation_id": conversation_id,
         "role": role,
-        "content": content
+        "content": content,
     }).execute()
 
 
@@ -187,7 +239,8 @@ def format_chunks(chunks: list[dict]) -> str:
 
     for index, chunk in enumerate(chunks, start=1):
         sections.append(
-            f"[Source {index} | similarity={chunk.get('similarity')} | rerank={chunk.get('rerank_score')}]\n"
+            f"[Source {index} | similarity={chunk.get('similarity')} | "
+            f"rerank={chunk.get('rerank_score')}]\n"
             f"{chunk['content']}"
         )
 
@@ -208,7 +261,7 @@ def generate_answer(
     user_message: str,
     recent_messages: list[dict],
     chunks: list[dict],
-    memories: list[dict]
+    memories: list[dict],
 ) -> str:
     if not OPENAI_MODEL:
         raise RuntimeError("OPENAI_MODEL is missing from backend/.env")
@@ -242,7 +295,7 @@ CURRENT MESSAGE:
     response = client.responses.create(
         model=OPENAI_MODEL,
         instructions=system_prompt,
-        input=user_prompt
+        input=user_prompt,
     )
 
     return response.output_text
@@ -254,8 +307,8 @@ def chat(req: ChatRequest):
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
     conversation_id = create_conversation_if_needed(
-        req.conversation_id,
-        req.message
+        conversation_id=req.conversation_id,
+        first_message=req.message,
     )
 
     save_chat_message(conversation_id, "user", req.message)
@@ -268,24 +321,30 @@ def chat(req: ChatRequest):
         user_message=req.message,
         recent_messages=recent_messages,
         chunks=chunks,
-        memories=memories
+        memories=memories,
     )
 
     save_chat_message(conversation_id, "assistant", answer)
 
-    extracted_memories = extract_memories_from_exchange(req.message, answer)
+    extracted_memories = []
 
-    for memory in extracted_memories:
-        fact = memory.get("fact")
-        category = memory.get("category", "general")
-        importance = int(memory.get("importance", 3))
+    try:
+        extracted_memories = extract_memories_from_exchange(req.message, answer)
 
-        if fact:
-            save_memory(
-                fact=fact,
-                category=category,
-                importance=importance
-            )
+        for memory in extracted_memories:
+            fact = memory.get("fact")
+            category = memory.get("category", "general")
+            importance = int(memory.get("importance", 3))
+
+            if fact:
+                save_memory(
+                    fact=fact,
+                    category=category,
+                    importance=importance,
+                )
+
+    except Exception:
+        extracted_memories = []
 
     sources = [
         {
@@ -293,7 +352,7 @@ def chat(req: ChatRequest):
             "document_id": chunk["document_id"],
             "similarity": chunk.get("similarity"),
             "rerank_score": chunk.get("rerank_score"),
-            "preview": chunk["content"][:220]
+            "preview": chunk["content"][:220],
         }
         for chunk in chunks
     ]
@@ -303,5 +362,5 @@ def chat(req: ChatRequest):
         "answer": answer,
         "sources": sources,
         "memories_used": memories,
-        "memories_saved": extracted_memories
+        "memories_saved": extracted_memories,
     }
