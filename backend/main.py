@@ -1,6 +1,8 @@
 import io
 import os
 import re
+import json
+from datetime import datetime
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -47,6 +49,28 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL")
 class ChatRequest(BaseModel):
     conversation_id: Optional[str] = None
     message: str
+
+
+class CalendarDraftRequest(BaseModel):
+    message: str
+    conversation_id: Optional[str] = None
+
+
+class CalendarEventDraft(BaseModel):
+    title: str
+    start: str
+    duration: str = "1 hr"
+    location: Optional[str] = None
+    attendees: Optional[str] = None
+    description: str = ""
+    allDay: bool = False
+
+
+class CalendarDraftResponse(BaseModel):
+    conversation_id: str
+    event: CalendarEventDraft
+    sources: list[dict] = []
+    memories_used: list[dict] = []
 
 
 @app.get("/health")
@@ -292,6 +316,46 @@ async def upload_document(
     }
 
 
+@app.post("/calendar/draft")
+def draft_calendar_event(req: CalendarDraftRequest):
+    conversation_id = create_conversation_if_needed(
+        req.conversation_id,
+        req.message
+    )
+
+    chunks = retrieve_relevant_chunks(req.message)
+    memories = retrieve_memories(req.message)
+
+    event = draft_calendar_event_with_context(req.message, chunks, memories)
+
+    sources = [
+        {
+            "chunk_id": chunk["id"],
+            "document_id": chunk["document_id"],
+            "file_name": chunk.get("file_name") or chunk.get("title"),
+            "similarity": chunk.get("similarity"),
+            "rerank_score": chunk.get("rerank_score"),
+            "retrieval_type": chunk.get("retrieval_type", "vector"),
+            "preview": chunk["content"][0:220],
+        }
+        for chunk in chunks
+    ]
+
+    save_chat_message(conversation_id, "user", req.message)
+    save_chat_message(
+        conversation_id,
+        "assistant",
+        f"Drafted calendar event: {event.get('title', 'Untitled event')}"
+    )
+
+    return {
+        "conversation_id": conversation_id,
+        "event": event,
+        "sources": sources,
+        "memories_used": memories,
+    }
+
+
 def create_conversation_if_needed(
     conversation_id: Optional[str],
     first_message: str,
@@ -356,6 +420,86 @@ def format_chunks(chunks: list[dict]) -> str:
         )
 
     return "\n\n".join(sections)
+
+
+def draft_calendar_event_with_context(message: str, chunks: list[dict], memories: list[dict]) -> dict:
+    context = format_chunks(chunks)
+
+    memory_text = "\n".join([
+        f"- {memory.get('fact')}"
+        for memory in memories
+        if memory.get('fact')
+    ]) or "No relevant memories found."
+
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    system_prompt = f"""
+You are Ant.AI's calendar drafting engine.
+
+Today is {today}.
+
+Your job is to convert the user's request into a structured calendar event.
+
+Use the retrieved context and memories to resolve vague references.
+Examples:
+- If the user says "my girlfriend" and context/memory says girlfriend is Neta, use Neta.
+- If the user says "airport" and mentions JFK, location should be JFK Airport.
+- If the user gives a date without a year, use the current year unless that date has already passed, then use next year.
+- If the user gives a time like 10pm, preserve that exact time.
+- Do not invent details that are not supported.
+- Return JSON only.
+
+JSON shape:
+{
+  "title": "string",
+  "start": "ISO datetime string",
+  "duration": "string",
+  "location": "string or null",
+  "attendees": "string or null",
+  "description": "string",
+  "allDay": false
+}
+"""
+
+    user_prompt = f"""
+User request:
+{message}
+
+Relevant memories:
+{memory_text}
+
+Retrieved document/source context:
+{context}
+
+Draft the calendar event JSON now.
+"""
+
+    response = client.chat.completions.create(
+        model=OPENAI_MODEL,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        response_format={"type": "json_object"},
+        temperature=0.1,
+    )
+
+    raw = response.choices[0].message.content
+
+    try:
+        event = json.loads(raw)
+    except Exception:
+        event = {
+            "title": message[:80],
+            "start": datetime.now().isoformat(),
+            "duration": "1 hr",
+            "location": None,
+            "attendees": None,
+            "description": "Drafted from user request.",
+            "allDay": False,
+        }
+
+    return event
 
 
 def format_memories(memories: list[dict]) -> str:

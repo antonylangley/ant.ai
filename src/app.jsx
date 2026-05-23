@@ -355,6 +355,29 @@ function sanitizeConversationId(value) {
   return clean;
 }
 
+async function draftCalendarEvent(text, conversationId) {
+  const safeConversationId = sanitizeConversationId(conversationId);
+
+  const res = await fetch(`${BACKEND_API_BASE}/calendar/draft`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      conversation_id: safeConversationId,
+      message: text
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.detail || data.error || "Calendar draft failed.");
+  }
+
+  return data;
+}
+
 // ------------------------------------------------------------
 // App
 // ------------------------------------------------------------
@@ -514,6 +537,54 @@ function App() {
     setDraft("");
     setIsTyping(true);
 
+    if (looksLikeCalendarCommand(text)) {
+      try {
+        const data = await draftCalendarEvent(text, conversationId);
+
+        setConversationId(data.conversation_id || null);
+        loadConversations();
+
+        const rtime = new Date().toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit"
+        });
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `m_${Date.now()}_cal`,
+            role: "assistant",
+            kind: "calendar",
+            content: "I drafted a calendar event from your message.",
+            event: data.event,
+            sources: data.sources || [],
+            time: rtime
+          }
+        ]);
+      } catch (err) {
+        const rtime = new Date().toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit"
+        });
+
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `m_${Date.now()}_err`,
+            role: "assistant",
+            kind: "text",
+            content: friendlyChatError(err.message),
+            sources: [],
+            time: rtime
+          }
+        ]);
+      } finally {
+        setIsTyping(false);
+      }
+
+      return;
+    }
+
     const safeConversationId = sanitizeConversationId(conversationId);
 
     console.log("Sending message to FastAPI backend:", {
@@ -548,36 +619,17 @@ function App() {
         minute: "2-digit"
       });
 
-      const isCalendarCommand = looksLikeCalendarCommand(text);
-
-      if (isCalendarCommand) {
-        const event = buildCalendarEventFromCommand(text, data.answer || "");
-
-        setMessages(prev => [
-          ...prev,
-          {
-            id: `m_${Date.now()}_cal`,
-            role: "assistant",
-            kind: "calendar",
-            content: "I drafted a calendar event from your message.",
-            event,
-            sources: data.sources || [],
-            time: rtime
-          }
-        ]);
-      } else {
-        setMessages(prev => [
-          ...prev,
-          {
-            id: `m_${Date.now()}_a`,
-            role: "assistant",
-            kind: "text",
-            content: data.answer || "No answer returned.",
-            sources: data.sources || [],
-            time: rtime
-          }
-        ]);
-      }
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `m_${Date.now()}_a`,
+          role: "assistant",
+          kind: "text",
+          content: data.answer || "No answer returned.",
+          sources: data.sources || [],
+          time: rtime
+        }
+      ]);
     } catch (err) {
       const aid = `m_${Date.now()}_err`;
       const rtime = new Date().toLocaleTimeString([], {
