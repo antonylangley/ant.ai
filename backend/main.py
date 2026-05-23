@@ -450,7 +450,7 @@ Examples:
 - Return JSON only.
 
 JSON shape:
-{
+{{
   "title": "string",
   "start": "ISO datetime string",
   "duration": "string",
@@ -458,7 +458,7 @@ JSON shape:
   "attendees": "string or null",
   "description": "string",
   "allDay": false
-}
+}}
 """
 
     user_prompt = f"""
