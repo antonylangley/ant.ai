@@ -1363,42 +1363,78 @@ function SourceLogPill({ sources = [] }) {
     return value.toFixed(3);
   };
 
+  const getStrength = (value) => {
+    if (typeof value !== "number") return "unknown";
+    if (value >= 0.75) return "strong";
+    if (value >= 0.35) return "medium";
+    return "weak";
+  };
+
+  const getFileName = (source) => {
+    return source.file_name || source.title || "Unknown source";
+  };
+
+  const getRetrievalLabel = (source) => {
+    if (source.retrieval_type === "filename_match") return "Filename match";
+    if (source.rerank_score !== null && source.rerank_score !== undefined) return "Reranked";
+    return "Vector search";
+  };
+
+  const bestSource = sources[0];
+
   return (
     <div className="source-log">
       <button className="source-log-trigger">
-        <Icon name="database" size={13} />
-        <span>{sources.length} source{sources.length === 1 ? "" : "s"}</span>
+        <span className="source-log-dot" />
+        <span className="source-log-main">
+          <span className="source-log-label">Sources</span>
+          <span className="source-log-file-preview">
+            {getFileName(bestSource)}
+          </span>
+        </span>
+        <span className="source-log-count">{sources.length}</span>
       </button>
 
       <div className="source-log-popover">
         <div className="source-log-head">
-          <span>Retrieval log</span>
+          <div>
+            <span className="source-log-kicker">Retrieval log</span>
+            <h4>Source context</h4>
+          </div>
           <em>{sources.length} matched</em>
         </div>
 
         <div className="source-log-list">
-          {sources.map((source, index) => (
-            <div className="source-log-item" key={source.chunk_id || index}>
-              <div className="source-log-item-top">
-                <span>Source {index + 1}</span>
-                <em>
-                  {source.retrieval_type === "filename_match"
-                    ? "filename"
-                    : "vector"}
-                  {" · "}
-                  {formatSimilarity(source.similarity)}
-                </em>
-              </div>
+          {sources.map((source, index) => {
+            const similarity = formatSimilarity(source.similarity);
+            const strength = getStrength(source.similarity);
+            const fileName = getFileName(source);
 
-              {source.file_name && (
-                <div className="source-log-file">
-                  {source.file_name}
+            return (
+              <div className="source-log-item" key={source.chunk_id || index}>
+                <div className="source-log-item-top">
+                  <div>
+                    <span className="source-index">Source {index + 1}</span>
+                    <strong className="source-file-name">{fileName}</strong>
+                  </div>
+
+                  <div className={`source-score ${strength}`}>
+                    <span>{similarity}</span>
+                    <em>{strength}</em>
+                  </div>
                 </div>
-              )}
 
-              <p>{source.preview || "No preview available."}</p>
-            </div>
-          ))}
+                <div className="source-meta-row">
+                  <span>{getRetrievalLabel(source)}</span>
+                  {source.rerank_score !== null && source.rerank_score !== undefined && (
+                    <span>Rerank {Number(source.rerank_score).toFixed(3)}</span>
+                  )}
+                </div>
+
+                <p>{source.preview || "No preview available."}</p>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
