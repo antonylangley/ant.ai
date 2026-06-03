@@ -1,7 +1,5 @@
 # Ant.AI Prototype
 
-Local prototype assembled from the Claude design export.
-
 ## Project Structure
 
 ```text
