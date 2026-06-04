@@ -11,6 +11,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 }/*EDITMODE-END*/;
 
 const BACKEND_API_BASE = "http://localhost:8000";
+const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
 
 console.log("ANT FRONTEND USING RAG BACKEND:", BACKEND_API_BASE);
 

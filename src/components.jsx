@@ -1853,11 +1853,6 @@ function WorkspacesView({ onAskClick }) {
   );
 }
 
-// ============================================================
-// Chat thread — no avatars, speaker labels only
-// ============================================================
-function ChatTurn({ role, name, time, children }) {
-
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
