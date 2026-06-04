@@ -379,6 +379,132 @@ async function draftCalendarEvent(text, conversationId) {
   return data;
 }
 
+function normalizeFileName(value) {
+  return String(value || "").trim().replace(/^['"]|['"]$/g, "");
+}
+
+function isYesResponse(value) {
+  return /^(yes|yeah|yep|sure|confirm|okay|ok|do it|please)$/i.test(String(value || "").trim());
+}
+
+function isNoResponse(value) {
+  return /^(no|nah|nope|cancel|stop|never|not now|don't|do not|no thanks)$/i.test(String(value || "").trim());
+}
+
+async function fetchWorkspaceFiles() {
+  const res = await fetch(`${BACKEND_API_BASE}/workspace/files`);
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.detail || data.error || "Could not list workspace files.");
+  }
+
+  return data.files || [];
+}
+
+async function findWorkspaceFileByName(name) {
+  const files = await fetchWorkspaceFiles();
+  const normalized = normalizeFileName(name).toLowerCase();
+
+  const exact = files.find(file => String(file.name || "").toLowerCase() === normalized);
+  if (exact) return exact;
+
+  const substringMatches = files.filter(file => String(file.name || "").toLowerCase().includes(normalized));
+  if (substringMatches.length === 1) return substringMatches[0];
+  if (substringMatches.length > 1) {
+    throw new Error(`Multiple workspace files match "${name}". Please specify the exact file name.`);
+  }
+
+  throw new Error(`Workspace file "${name}" was not found.`);
+}
+
+async function saveWorkspaceFile(fileId, content) {
+  const res = await fetch(`${BACKEND_API_BASE}/workspace/files/${fileId}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ content })
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.detail || data.error || "Could not update workspace file.");
+  }
+
+  return data.file;
+}
+
+async function deleteWorkspaceFileById(fileId) {
+  const res = await fetch(`${BACKEND_API_BASE}/workspace/files/${fileId}`, {
+    method: "DELETE"
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.detail || data.error || "Could not delete workspace file.");
+  }
+
+  return true;
+}
+
+function parseWorkspaceCommand(text) {
+  const trimmed = String(text || "").trim();
+  const lower = trimmed.toLowerCase();
+
+  if (/(?:^|\b)(?:list|show|what).*\b(workspace )?files\b/.test(lower) || /\b(files in workspace|workspace files)\b/.test(lower)) {
+    return { type: "list" };
+  }
+
+  const createMatch = trimmed.match(/^(?:create|new|make)\s+(?:file\s+)?["']?([^"']+)["']?(?:\s+(?:with\s+content|content|as)\s*[:\-]?\s*(.+))?$/i);
+  if (createMatch) {
+    return {
+      type: "create",
+      fileName: normalizeFileName(createMatch[1]),
+      content: createMatch[2] ? createMatch[2].trim() : ""
+    };
+  }
+
+  const updateMatch = trimmed.match(/^(?:edit|update|overwrite)\s+(?:file\s+)?["']?([^"']+)["']?(?:\s+(?:to|with\s+content|as)\s*[:\-]?\s*(.+))$/i);
+  if (updateMatch) {
+    return {
+      type: "update",
+      fileName: normalizeFileName(updateMatch[1]),
+      content: updateMatch[2] ? updateMatch[2].trim() : ""
+    };
+  }
+
+  const appendMatch = trimmed.match(/^(?:append|add)\s+(?:to\s+)?(?:file\s+)?["']?([^"']+)["']?(?:\s+(?:with\s+content|content|as)\s*[:\-]?\s*(.+))$/i);
+  if (appendMatch) {
+    return {
+      type: "append",
+      fileName: normalizeFileName(appendMatch[1]),
+      content: appendMatch[2] ? appendMatch[2].trim() : ""
+    };
+  }
+
+  const readMatch = trimmed.match(/^(?:read|open|view|show)\s+(?:file\s+)?["']?([^"']+)["']?$/i);
+  if (readMatch) {
+    return {
+      type: "read",
+      fileName: normalizeFileName(readMatch[1])
+    };
+  }
+
+  const deleteMatch = trimmed.match(/^(?:delete|remove|erase)\s+(?:file\s+)?["']?([^"']+)["']?$/i);
+  if (deleteMatch) {
+    return {
+      type: "delete",
+      fileName: normalizeFileName(deleteMatch[1])
+    };
+  }
+
+  return null;
+}
+
+
 // ------------------------------------------------------------
 // App
 // ------------------------------------------------------------
@@ -393,8 +519,146 @@ function App() {
   const [conversationId, setConversationId] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [pendingWorkspaceCommand, setPendingWorkspaceCommand] = useState(null);
+  const [selectedWorkspaceFileId, setSelectedWorkspaceFileId] = useState(null);
   const [addedEvents, setAddedEvents] = useState([]);
   const [savedCalendarEvents, setSavedCalendarEvents] = useState([]);
+
+  async function runWorkspaceCommand(text) {
+    const command = parseWorkspaceCommand(text);
+    if (!command) {
+      return false;
+    }
+
+    try {
+      if (command.type === "list") {
+        const files = await fetchWorkspaceFiles();
+        const response = files.length
+          ? `Workspace files:\n${files.map(file => `- ${file.name} (${file.size || 0} bytes)`).join("\n")}`
+          : "Your workspace is empty. Use create file or upload a file to get started.";
+
+        addAssistantNote(response);
+        return true;
+      }
+
+      if (command.type === "create") {
+        const res = await fetch(`${BACKEND_API_BASE}/workspace/files`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            name: command.fileName,
+            content: command.content || ""
+          })
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || data.error || "Could not create workspace file.");
+        }
+
+        addAssistantFileMessage(data.file, "created", command.content ? "Created the file and added your content." : "Created the file in your workspace.");
+        window.dispatchEvent(new CustomEvent("workspace-changed"));
+        return true;
+      }
+
+      if (command.type === "read") {
+        const file = await findWorkspaceFileByName(command.fileName);
+        const res = await fetch(`${BACKEND_API_BASE}/workspace/files/${file.id}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || data.error || "Could not open workspace file.");
+        }
+
+        const preview = String(data.file.content || "").slice(0, 2000);
+        addAssistantNote(`Contents of "${file.name}":\n\n${preview}${String(data.file.content || "").length > 2000 ? "\n\n(Truncated output)" : ""}`);
+        return true;
+      }
+
+      if (command.type === "update") {
+        if (!command.content) {
+          addAssistantNote(`What would you like to update "${command.fileName}" with? Please include the new content in your message.`);
+          return true;
+        }
+
+        const file = await findWorkspaceFileByName(command.fileName);
+        const saved = await saveWorkspaceFile(file.id, command.content);
+        addAssistantFileMessage(saved, "updated", `Updated workspace file "${saved.name}" with the new content.`);
+        window.dispatchEvent(new CustomEvent("workspace-changed"));
+        return true;
+      }
+
+      if (command.type === "append") {
+        if (!command.content) {
+          addAssistantNote(`What content would you like to append to "${command.fileName}"?`);
+          return true;
+        }
+
+        const file = await findWorkspaceFileByName(command.fileName);
+        const res = await fetch(`${BACKEND_API_BASE}/workspace/files/${file.id}`);
+        const current = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(current.detail || current.error || "Could not open workspace file.");
+        }
+
+        const updated = `${current.file.content || ""}\n${command.content}`;
+        const saved = await saveWorkspaceFile(file.id, updated);
+        addAssistantFileMessage(saved, "updated", `Appended content to "${saved.name}".`);
+        window.dispatchEvent(new CustomEvent("workspace-changed"));
+        return true;
+      }
+
+      if (command.type === "delete") {
+        const file = await findWorkspaceFileByName(command.fileName);
+        setPendingWorkspaceCommand({ action: "delete", fileId: file.id, fileName: file.name });
+        addAssistantNote(`Are you sure you want to delete workspace file "${file.name}"? Reply yes or no.`);
+        return true;
+      }
+    } catch (err) {
+      addAssistantNote(err.message || "I could not run that workspace command.");
+      return true;
+    }
+
+    return false;
+  }
+
+  async function processPendingWorkspaceConfirmation(text) {
+    if (!pendingWorkspaceCommand) return false;
+
+    const yes = isYesResponse(text);
+    const no = isNoResponse(text);
+
+    if (!yes && !no) {
+      return false;
+    }
+
+    if (no) {
+      addAssistantNote(`Okay, I will not delete "${pendingWorkspaceCommand.fileName}".`);
+      setPendingWorkspaceCommand(null);
+      return true;
+    }
+
+    try {
+      await deleteWorkspaceFileById(pendingWorkspaceCommand.fileId);
+      addAssistantNote(`Deleted workspace file "${pendingWorkspaceCommand.fileName}".`);
+      window.dispatchEvent(new CustomEvent("workspace-changed"));
+    } catch (err) {
+      addAssistantNote(err.message || `I could not delete "${pendingWorkspaceCommand.fileName}".`);
+    } finally {
+      setPendingWorkspaceCommand(null);
+    }
+
+    return true;
+  }
+
+  function openWorkspaceFile(fileId) {
+    if (!fileId) return;
+    setView("dashboard");
+    setDashTab("workspaces");
+    setSelectedWorkspaceFileId(fileId);
+  }
+
   const [calendarFocusDate, setCalendarFocusDate] = useState(null);
   const [eventStatuses, setEventStatuses] = useState({});
   const [apiKeyConfigured, setApiKeyConfigured] = useState(true);
@@ -638,6 +902,16 @@ function App() {
     setDraft("");
     setIsTyping(true);
 
+    if (await processPendingWorkspaceConfirmation(text)) {
+      setIsTyping(false);
+      return;
+    }
+
+    if (await runWorkspaceCommand(text)) {
+      setIsTyping(false);
+      return;
+    }
+
     if (looksLikeCalendarCommand(text)) {
       try {
         const data = await draftCalendarEvent(text, conversationId);
@@ -783,6 +1057,27 @@ function App() {
     ]);
   }
 
+  function addAssistantFileMessage(file, action, note) {
+    const id = `m_${Date.now()}_file`;
+    const time = new Date().toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit"
+    });
+
+    setMessages(prev => [
+      ...prev,
+      {
+        id,
+        role: "assistant",
+        kind: "file",
+        file,
+        action,
+        note,
+        time
+      }
+    ]);
+  }
+
   function findCalendarMessage(id) {
     return messages.find(m => m.id === id && m.kind === "calendar");
   }
@@ -902,6 +1197,11 @@ function App() {
           onChangeDraft={setDraft}
           onSubmit={send}
           onOpenDashboard={() => setView("dashboard")}
+          onOpenWorkspaces={() => {
+            setView("dashboard");
+            setDashTab("workspaces");
+          }}
+          onOpenWorkspaceFile={openWorkspaceFile}
           onNewChat={newChat}
           starters={chatMode === "developer" ? DEV_STARTERS : STARTERS}
           apiKeyConfigured={apiKeyConfigured}
@@ -938,6 +1238,9 @@ function App() {
                 setView("chat");
                 send("Apply: auto-block 1:30–3:30 PM Mon–Thu for deep work");
               }}
+              modelChoice={modelChoice}
+              modelOptions={MODEL_OPTIONS}
+              onModelChange={setModelChoice}
             />
           )}
 
@@ -960,7 +1263,12 @@ function App() {
             />
           )}
           {dashTab === "memory" && <MemoryView />}
-          {dashTab === "workspaces" && <WorkspacesView />}
+          {dashTab === "workspaces" && (
+            <WorkspacesView
+              openFileId={selectedWorkspaceFileId}
+              onFileOpened={() => setSelectedWorkspaceFileId(null)}
+            />
+          )}
         </AppShell>
       )}
 

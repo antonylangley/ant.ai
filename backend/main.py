@@ -534,8 +534,42 @@ def format_chunks(chunks: list[dict]) -> str:
     return "\n\n".join(sections)
 
 
+def format_workspace_files(files: list[dict]) -> str:
+    if not files:
+        return "No workspace file context found."
+
+    sections = []
+    for index, file in enumerate(files, start=1):
+        content = file.get("content") or ""
+        preview = content[:1800].replace("\n", " \n ")
+        sections.append(
+            f"[Workspace File {index} | name={file.get('name', 'unknown')} | updated_at={file.get('updated_at')} ]\n"
+            f"{preview}"
+        )
+
+    return "\n\n".join(sections)
+
+
+def fetch_workspace_files_for_context(limit: int = 5, max_chars: int = 1800) -> list[dict]:
+    result = (
+        supabase
+        .table("workspace_files")
+        .select("id, name, content, updated_at")
+        .order("updated_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+
+    files = result.data or []
+    for file in files:
+        file["content"] = (file.get("content") or "")[:max_chars]
+
+    return files
+
+
 def draft_calendar_event_with_context(message: str, chunks: list[dict], memories: list[dict]) -> dict:
     context = format_chunks(chunks)
+    workspace_files = fetch_workspace_files_for_context()
 
     memory_text = "\n".join([
         f"- {memory.get('fact')}"
@@ -552,7 +586,7 @@ Today is {today}.
 
 Your job is to convert the user's request into a structured calendar event.
 
-Use the retrieved context and memories to resolve vague references.
+Use the retrieved context, memories, and workspace files to resolve vague references.
 Examples:
 - If the user says "my girlfriend" and context/memory says girlfriend is Neta, use Neta.
 - If the user says "airport" and mentions JFK, location should be JFK Airport.
@@ -582,6 +616,9 @@ Relevant memories:
 
 Retrieved document/source context:
 {context}
+
+Workspace file context:
+{format_workspace_files(workspace_files)}
 
 Draft the calendar event JSON now.
 """
@@ -662,6 +699,8 @@ def generate_answer(
     if not OPENAI_MODEL:
         raise RuntimeError("OPENAI_MODEL is missing from backend/.env")
 
+    workspace_files = fetch_workspace_files_for_context()
+
     system_prompt = """
 You are Ant.AI, Antony's personal AI assistant.
 
@@ -669,7 +708,8 @@ You help Antony think, plan, build projects, debug code, study, and manage infor
 
 Use long-term memories when useful.
 Use uploaded document context when relevant.
-If uploaded documents do not contain the answer, say that clearly.
+Use workspace file context when relevant.
+If uploaded documents or workspace files do not contain the answer, say that clearly.
 Do not invent sources.
 Keep the tone direct, natural, and practical.
 """
@@ -680,6 +720,9 @@ LONG-TERM MEMORY:
 
 UPLOADED DOCUMENT CONTEXT:
 {format_chunks(chunks)}
+
+WORKSPACE FILE CONTEXT:
+{format_workspace_files(workspace_files)}
 
 RECENT CHAT:
 {format_recent_messages(recent_messages)}

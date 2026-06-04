@@ -145,7 +145,7 @@ function AppShell({ children, activeNav, onNav, headerTitle, headerSub, dateLabe
 // ------------------------------------------------------------
 // AskCard — gradient hero card with composer + suggested chips
 // ------------------------------------------------------------
-function AskCard({ value, onChange, onSubmit, suggestions }) {
+function AskCard({ value, onChange, onSubmit, suggestions, modelChoice, modelOptions, onModelChange }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
@@ -180,6 +180,18 @@ function AskCard({ value, onChange, onSubmit, suggestions }) {
           aria-label="Send"
         >↑</button>
       </div>
+      {modelOptions?.length > 0 && (
+        <div className="ask-card-meta">
+          <label className="model-picker">
+            <span>Model</span>
+            <select value={modelChoice} onChange={e => onModelChange?.(e.target.value)}>
+              {modelOptions.map(option => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <div className="ask-card-pills">
         {suggestions.slice(0, 4).map((s, i) => (
           <button key={i} className="ask-card-pill" onClick={() => onSubmit(s.full || s.short || s)}>
@@ -379,7 +391,7 @@ function InsightsCard({ onAccept }) {
 // ------------------------------------------------------------
 // TodayDashboard — composes all the cards
 // ------------------------------------------------------------
-function TodayDashboard({ value, onChange, onSubmit, suggestions, onAcceptInsight }) {
+function TodayDashboard({ value, onChange, onSubmit, suggestions, onAcceptInsight, modelChoice, modelOptions, onModelChange }) {
   return (
     <div className="dash">
       <div className="dash-col">
@@ -393,6 +405,9 @@ function TodayDashboard({ value, onChange, onSubmit, suggestions, onAcceptInsigh
         <AskCard
           value={value} onChange={onChange} onSubmit={onSubmit}
           suggestions={suggestions}
+          modelChoice={modelChoice}
+          modelOptions={modelOptions}
+          onModelChange={onModelChange}
         />
         <UpcomingCard />
         <InsightsCard onAccept={onAcceptInsight} />
@@ -615,10 +630,30 @@ function EventSlip({ event, status, onAdd, onEdit, onCancel }) {
   );
 }
 
+function FileSlip({ file, action, note, onEdit }) {
+  return (
+    <div className="file-slip">
+      <div className="file-slip-body">
+        <div className="file-slip-header">
+          <div className="file-slip-icon">📄</div>
+          <div>
+            <div className="file-slip-title">{file.name}</div>
+            <div className="file-slip-meta">{action === "created" ? "File created" : "File updated"}</div>
+          </div>
+        </div>
+        {note && <div className="file-slip-note">{note}</div>}
+      </div>
+      <div className="file-slip-actions">
+        <button className="slip-action primary" onClick={onEdit}>Edit in workspaces</button>
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------
 // Chat thread
 // ------------------------------------------------------------
-function ChatThread({ messages, isTyping, onAddEvent, onEditEvent, onCancelEvent }) {
+function ChatThread({ messages, isTyping, onAddEvent, onEditEvent, onCancelEvent, onOpenWorkspaceFile }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -1522,7 +1557,7 @@ function ChatTurn({ role, name, time, children }) {
 // ============================================================
 // WORKSPACE VIEW — Edit files and work on essays, notes, etc.
 // ============================================================
-function WorkspacesView({ onAskClick }) {
+function WorkspacesView({ onAskClick, openFileId, onFileOpened }) {
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -1553,7 +1588,41 @@ function WorkspacesView({ onAskClick }) {
 
   useEffect(() => {
     loadFiles();
+
+    const onWorkspaceChanged = () => loadFiles();
+    window.addEventListener("workspace-changed", onWorkspaceChanged);
+
+    return () => window.removeEventListener("workspace-changed", onWorkspaceChanged);
   }, []);
+
+  useEffect(() => {
+    if (!openFileId) return;
+    if (selectedFile?.id === openFileId) {
+      onFileOpened?.();
+      return;
+    }
+
+    openFile({ id: openFileId });
+    onFileOpened?.();
+  }, [openFileId]);
+
+  const getFileExtension = (name) => {
+    const parts = String(name || "").split(".");
+    return parts.length > 1 ? parts.pop().toLowerCase() : "file";
+  };
+
+  const getFileIcon = (name) => {
+    const ext = getFileExtension(name);
+    if (["md", "txt", "json", "csv", "js", "ts", "jsx", "py", "java", "rb", "html", "css"].includes(ext)) {
+      return "code";
+    }
+    return "book";
+  };
+
+  const getFileKind = (name) => {
+    const ext = getFileExtension(name);
+    return ext === "file" ? "Text" : ext.toUpperCase();
+  };
 
   const openFile = async (file) => {
     if (!file?.id) return;
@@ -1701,19 +1770,25 @@ function WorkspacesView({ onAskClick }) {
 
   return (
     <>
-      <div className="page-head">
-        <h2>Workspaces</h2>
-        <div className="stats">
-          <span><strong>{files.length}</strong> FILES</span>
+      <div className="page-head workspace-head">
+        <div>
+          <h2>Workspaces</h2>
+          <p className="workspace-intro">Draft essays, notes, and local workspace files with a cleaner editor view.</p>
+        </div>
+        <div className="workspace-head-actions">
           <button className="page-head-action" onClick={() => setCreatingFile(true)}>
             <Icon name="plus" size={13} />
             New file
+          </button>
+          <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
+            <Icon name="upload" size={13} />
+            Upload
           </button>
         </div>
       </div>
 
       {creatingFile && (
-        <div className="workspace-create-panel">
+        <div className="workspace-create-panel card">
           <div className="workspace-create-form">
             <div>
               <label>File name</label>
@@ -1732,29 +1807,31 @@ function WorkspacesView({ onAskClick }) {
                 }}
               />
             </div>
-            <button
-              className="btn-primary"
-              onClick={createNewFile}
-              disabled={creatingFile || !newFileName.trim()}
-            >
-              {creatingFile ? "Creating..." : "Create"}
-            </button>
-            <button className="btn-secondary" onClick={() => {
-              setCreatingFile(false);
-              setNewFileName("");
-            }}>
-              Cancel
-            </button>
+            <div className="workspace-create-actions">
+              <button
+                className="btn-primary"
+                onClick={createNewFile}
+                disabled={creatingFile || !newFileName.trim()}
+              >
+                {creatingFile ? "Creating..." : "Create"}
+              </button>
+              <button className="btn-secondary" onClick={() => {
+                setCreatingFile(false);
+                setNewFileName("");
+              }}>
+                Cancel
+              </button>
+            </div>
           </div>
 
           <div className="workspace-upload-hint">
-            <p>Or <button className="text-link" onClick={() => fileInputRef.current?.click()}>upload files</button> from your computer</p>
+            <p>Or <button className="text-link" onClick={() => fileInputRef.current?.click()}>upload files</button> from your computer.</p>
           </div>
         </div>
       )}
 
       {error && (
-        <div className="workspace-error">
+        <div className="workspace-error card">
           <span>{error}</span>
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
@@ -1771,54 +1848,72 @@ function WorkspacesView({ onAskClick }) {
         hidden
       />
 
-      {loading ? (
-        <div className="workspace-loading">Loading files...</div>
-      ) : files.length === 0 ? (
-        <div className="workspace-empty">
-          <Icon name="book" size={28} />
-          <h3>No files yet</h3>
-          <p>Create a new file or upload one to start working.</p>
-          <button className="btn-primary" onClick={() => setCreatingFile(true)}>
-            <Icon name="plus" size={14} />
-            Create file
-          </button>
-          <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
-            <Icon name="upload" size={14} />
-            Upload
-          </button>
-        </div>
-      ) : (
-        <div className="workspace-grid">
+      <div className="workspace-shell">
+        <aside className="workspace-sidebar card">
+          <div className="workspace-sidebar-head">
+            <div>
+              <p className="workspace-sidebar-label">Workspace files</p>
+              <h3>{files.length} {files.length === 1 ? "file" : "files"}</h3>
+            </div>
+            <button className="btn-secondary" onClick={() => setCreatingFile(true)}>
+              <Icon name="plus" size={12} />
+              New
+            </button>
+          </div>
+
           <div className="workspace-files-list">
             {files.map(file => (
-              <div
+              <button
                 key={file.id}
                 className={`workspace-file-item ${selectedFile?.id === file.id ? "active" : ""}`}
                 onClick={() => openFile(file)}
               >
-                <div className="file-item-header">
-                  <span className="file-name">{file.name}</span>
-                  <span className="file-size">{formatFileSize(file.size)}</span>
+                <div className="workspace-file-icon">
+                  <Icon name={getFileIcon(file.name)} size={16} />
                 </div>
-                <div className="file-item-meta">
-                  <span className="file-date">Edited {formatDate(file.updated_at)}</span>
+                <div className="workspace-file-summary">
+                  <div className="workspace-file-name">{file.name}</div>
+                  <div className="workspace-file-meta">
+                    <span>{getFileKind(file.name)}</span>
+                    <span>{formatFileSize(file.size)}</span>
+                    <span>{formatDate(file.updated_at)}</span>
+                  </div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
+        </aside>
 
-          {selectedFile && (
-            <div className="workspace-editor">
-              <div className="editor-header">
+        <main className="workspace-main">
+          {loading ? (
+            <div className="workspace-loading">Loading files...</div>
+          ) : files.length === 0 ? (
+            <div className="workspace-empty-panel card">
+              <Icon name="book" size={32} />
+              <h3>No files yet</h3>
+              <p>Create a new file or upload one to start working in your workspace.</p>
+              <div className="workspace-empty-actions">
+                <button className="btn-primary" onClick={() => setCreatingFile(true)}>
+                  <Icon name="plus" size={14} />
+                  Create file
+                </button>
+                <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                  <Icon name="upload" size={14} />
+                  Upload
+                </button>
+              </div>
+            </div>
+          ) : selectedFile ? (
+            <div className="workspace-file-panel card">
+              <div className="workspace-file-header">
                 <div>
                   <h3>{selectedFile.name}</h3>
-                  <span className="editor-size">{formatFileSize(selectedFile.size)}</span>
+                  <p className="workspace-file-meta">
+                    {getFileKind(selectedFile.name)} · {formatFileSize(selectedFile.size)} · Edited {formatDate(selectedFile.updated_at)}
+                  </p>
                 </div>
-                <div className="editor-actions">
-                  <button
-                    className="btn-secondary"
-                    onClick={() => deleteFile(selectedFile.id)}
-                  >
+                <div className="workspace-file-actions">
+                  <button className="btn-secondary" onClick={() => deleteFile(selectedFile.id)}>
                     Delete
                   </button>
                 </div>
@@ -1831,24 +1926,24 @@ function WorkspacesView({ onAskClick }) {
                 placeholder="Start typing..."
               />
 
-              <div className="editor-footer">
-                <button
-                  className="btn-primary"
-                  onClick={() => saveFileContent(selectedFile.id, selectedFile.content)}
-                >
+              <div className="workspace-file-footer">
+                <button className="btn-primary" onClick={() => saveFileContent(selectedFile.id, selectedFile.content)}>
                   Save changes
                 </button>
-                <button
-                  className="btn-secondary"
-                  onClick={() => setSelectedFile(null)}
-                >
+                <button className="btn-secondary" onClick={() => setSelectedFile(null)}>
                   Close
                 </button>
               </div>
             </div>
+          ) : (
+            <div className="workspace-empty-panel card">
+              <Icon name="book" size={32} />
+              <h3>Select a file to preview it</h3>
+              <p>Your workspace files appear on the left. Open one to edit content, save drafts, or delete it.</p>
+            </div>
           )}
-        </div>
-      )}
+        </main>
+      </div>
     </>
   );
 }
@@ -2249,6 +2344,8 @@ function ChatShell({
   onChangeDraft,
   onSubmit,
   onOpenDashboard,
+  onOpenWorkspaces,
+  onOpenWorkspaceFile,
   onNewChat,
   starters,
   apiKeyConfigured,
@@ -2315,6 +2412,10 @@ function ChatShell({
               <span>New chat</span>
             </button>
           )}
+          <button className="chat-iconbtn" onClick={onOpenWorkspaces} title="Open workspaces">
+            <Icon name="book" size={14} />
+            <span>Workspaces</span>
+          </button>
           <button className="chat-iconbtn dash" onClick={onOpenDashboard} title="Open dashboard">
             <Icon name="home" size={14} />
             <span>Dashboard</span>
@@ -2347,6 +2448,24 @@ function ChatShell({
               </button>
             ))}
           </div>
+          <div className="chat-empty-controls">
+            <label className="model-picker">
+              <span>Model</span>
+              <select value={modelChoice} onChange={e => onModelChange?.(e.target.value)}>
+                {modelOptions.map(option => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <button className={`chat-iconbtn gpt ${apiKeyConfigured ? "connected" : ""}`} onClick={onConfigureKey}>
+              <Icon name="spark" size={14} />
+              <span>{apiKeyConfigured ? "GPT connected" : "Configure GPT"}</span>
+            </button>
+            <button className="chat-iconbtn" onClick={onOpenWorkspaces}>
+              <Icon name="book" size={14} />
+              <span>Workspaces</span>
+            </button>
+          </div>
           <p className="chat-tip">
             {isDeveloper
               ? "Use Code or Deep for harder planning. Docs/RAG can feed source context once the workflow is connected."
@@ -2376,6 +2495,17 @@ function ChatShell({
                         onAdd={(updatedEvent) => onAddEvent?.(m.id, updatedEvent)}
                         onEdit={(updatedEvent) => onEditEvent?.(m.id, updatedEvent)}
                         onCancel={(action) => onCancelEvent?.(m.id, action)}
+                      />
+                    </>
+                  )}
+                  {m.kind === "file" && (
+                    <>
+                      {m.note && <TypewriterText text={m.note} animate={false} />}
+                      <FileSlip
+                        file={m.file}
+                        action={m.action}
+                        note={m.note}
+                        onEdit={() => onOpenWorkspaceFile?.(m.file.id)}
                       />
                     </>
                   )}
