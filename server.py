@@ -379,6 +379,6 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     load_dotenv()
     port = int(os.environ.get("PORT", "5173"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Serving Ant.AI on http://127.0.0.1:{port}/")
     server.serve_forever()

@@ -86,6 +86,15 @@ class CalendarEventCreateRequest(BaseModel):
     metadata: dict = {}
 
 
+class WorkspaceFileCreateRequest(BaseModel):
+    name: str
+    content: str = ""
+
+
+class WorkspaceFileUpdateRequest(BaseModel):
+    content: str
+
+
 @app.get("/health")
 def health():
     return {
@@ -686,6 +695,152 @@ CURRENT MESSAGE:
     )
 
     return response.output_text
+
+
+# ============================================================
+# WORKSPACE FILE MANAGEMENT
+# ============================================================
+
+@app.get("/workspace/files")
+def list_workspace_files():
+    """List all files in the workspace."""
+    result = (
+        supabase
+        .table("workspace_files")
+        .select("id, name, size, created_at, updated_at")
+        .order("updated_at", desc=True)
+        .execute()
+    )
+    
+    return {
+        "files": result.data or []
+    }
+
+
+@app.get("/workspace/files/{file_id}")
+def get_workspace_file(file_id: str):
+    """Get a specific workspace file with its content."""
+    if not is_valid_uuid(file_id):
+        raise HTTPException(status_code=400, detail="Invalid file_id.")
+    
+    result = (
+        supabase
+        .table("workspace_files")
+        .select("id, name, content, size, created_at, updated_at")
+        .eq("id", file_id)
+        .execute()
+    )
+    
+    files = result.data or []
+    
+    if not files:
+        raise HTTPException(status_code=404, detail="File not found.")
+    
+    return {
+        "file": files[0]
+    }
+
+
+@app.post("/workspace/files")
+def create_workspace_file(req: WorkspaceFileCreateRequest):
+    """Create a new workspace file."""
+    if not req.name.strip():
+        raise HTTPException(status_code=400, detail="File name cannot be empty.")
+    
+    content = req.content or ""
+    size = len(content.encode("utf-8"))
+    
+    result = (
+        supabase
+        .table("workspace_files")
+        .insert({
+            "name": req.name,
+            "content": content,
+            "size": size,
+        })
+        .execute()
+    )
+    
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to create file.")
+    
+    return {
+        "file": result.data[0]
+    }
+
+
+@app.put("/workspace/files/{file_id}")
+def update_workspace_file(file_id: str, req: WorkspaceFileUpdateRequest):
+    """Update a workspace file's content."""
+    if not is_valid_uuid(file_id):
+        raise HTTPException(status_code=400, detail="Invalid file_id.")
+    
+    size = len(req.content.encode("utf-8"))
+    
+    result = (
+        supabase
+        .table("workspace_files")
+        .update({
+            "content": req.content,
+            "size": size,
+            "updated_at": datetime.now().isoformat(),
+        })
+        .eq("id", file_id)
+        .execute()
+    )
+    
+    if not result.data:
+        raise HTTPException(status_code=404, detail="File not found.")
+    
+    return {
+        "file": result.data[0]
+    }
+
+
+@app.delete("/workspace/files/{file_id}")
+def delete_workspace_file(file_id: str):
+    """Delete a workspace file."""
+    if not is_valid_uuid(file_id):
+        raise HTTPException(status_code=400, detail="Invalid file_id.")
+    
+    result = (
+        supabase
+        .table("workspace_files")
+        .delete()
+        .eq("id", file_id)
+        .execute()
+    )
+    
+    return {
+        "message": "File deleted.",
+        "file_id": file_id,
+    }
+
+
+@app.post("/workspace/files/upload")
+async def upload_workspace_file(file: UploadFile = File(...)):
+    """Upload a file to the workspace."""
+    file_bytes = await file.read()
+    content = file_bytes.decode("utf-8", errors="replace")
+    size = len(file_bytes)
+    
+    result = (
+        supabase
+        .table("workspace_files")
+        .insert({
+            "name": file.filename,
+            "content": content,
+            "size": size,
+        })
+        .execute()
+    )
+    
+    if not result.data:
+        raise HTTPException(status_code=500, detail="Failed to upload file.")
+    
+    return {
+        "file": result.data[0]
+    }
 
 
 @app.post("/chat")

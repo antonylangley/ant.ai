@@ -882,6 +882,7 @@ function App() {
     tasks: <>Tasks<span className="punct">.</span></>,
     docs: <>Documents<span className="punct">.</span></>,
     memory: <>Memory<span className="punct">.</span></>,
+    workspaces: <>Workspaces<span className="punct">.</span></>,
   };
 
   return (
@@ -958,6 +959,7 @@ function App() {
             />
           )}
           {dashTab === "memory" && <MemoryView />}
+          {dashTab === "workspaces" && <WorkspacesView />}
         </AppShell>
       )}
 

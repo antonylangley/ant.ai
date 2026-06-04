@@ -56,6 +56,7 @@ function AppShell({ children, activeNav, onNav, headerTitle, headerSub, dateLabe
     { id: "tasks",    label: "Tasks",    icon: "tasks",    kb: "K", badge: 4 },
     { id: "docs",     label: "Docs",     icon: "docs",     kb: "D" },
     { id: "memory",   label: "Memory",   icon: "memory",   kb: "M" },
+    { id: "workspaces", label: "Workspaces", icon: "book", kb: "W" },
   ];
 
   return (
@@ -1518,6 +1519,345 @@ function ChatTurn({ role, name, time, children }) {
   );
 }
 
+// ============================================================
+// WORKSPACE VIEW — Edit files and work on essays, notes, etc.
+// ============================================================
+function WorkspacesView({ onAskClick }) {
+  const [files, setFiles] = useState([]);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [newFileName, setNewFileName] = useState("");
+  const [creatingFile, setCreatingFile] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const loadFiles = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/workspace/files`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not load files.");
+      }
+
+      setFiles(data.files || []);
+    } catch (err) {
+      setError(err.message || "Failed to load files.");
+      console.error("Could not load workspace files:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFiles();
+  }, []);
+
+  const openFile = async (file) => {
+    if (!file?.id) return;
+
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/workspace/files/${file.id}`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not load file.");
+      }
+
+      setSelectedFile(data.file);
+    } catch (err) {
+      setError(err.message || "Could not load file.");
+      console.error("Failed to open file:", err);
+    }
+  };
+
+  const saveFileContent = async (fileId, content) => {
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/workspace/files/${fileId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not save file.");
+      }
+
+      setSelectedFile(data.file);
+      await loadFiles();
+    } catch (err) {
+      setError(err.message || "Failed to save file.");
+      console.error("Failed to save file:", err);
+    }
+  };
+
+  const deleteFile = async (fileId) => {
+    const ok = window.confirm("Delete this file?");
+    if (!ok) return;
+
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/workspace/files/${fileId}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        throw new Error("Could not delete file.");
+      }
+
+      setSelectedFile(null);
+      await loadFiles();
+    } catch (err) {
+      setError(err.message || "Failed to delete file.");
+      console.error("Failed to delete file:", err);
+    }
+  };
+
+  const createNewFile = async () => {
+    if (!newFileName.trim()) {
+      setError("File name cannot be empty.");
+      return;
+    }
+
+    setCreatingFile(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${DOCS_API_BASE}/workspace/files`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newFileName,
+          content: "",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not create file.");
+      }
+
+      setNewFileName("");
+      setSelectedFile(data.file);
+      await loadFiles();
+    } catch (err) {
+      setError(err.message || "Failed to create file.");
+    } finally {
+      setCreatingFile(false);
+    }
+  };
+
+  const uploadFiles = async (fileList) => {
+    const fileArray = Array.from(fileList || []);
+
+    for (const file of fileArray) {
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const response = await fetch(`${DOCS_API_BASE}/workspace/files/upload`, {
+          method: "POST",
+          body: formData,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.detail || data.error || "Upload failed.");
+        }
+
+        setSelectedFile(data.file);
+      } catch (err) {
+        setError(err.message || "Upload failed.");
+        console.error("Upload failed:", err);
+      }
+    }
+
+    await loadFiles();
+  };
+
+  const formatFileSize = (bytes) => {
+    if (!bytes) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "recently";
+    try {
+      return new Date(dateStr).toLocaleDateString([], {
+        month: "short",
+        day: "numeric",
+      });
+    } catch {
+      return "recently";
+    }
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <h2>Workspaces</h2>
+        <div className="stats">
+          <span><strong>{files.length}</strong> FILES</span>
+          <button className="page-head-action" onClick={() => setCreatingFile(true)}>
+            <Icon name="plus" size={13} />
+            New file
+          </button>
+        </div>
+      </div>
+
+      {creatingFile && (
+        <div className="workspace-create-panel">
+          <div className="workspace-create-form">
+            <div>
+              <label>File name</label>
+              <input
+                type="text"
+                value={newFileName}
+                onChange={e => setNewFileName(e.target.value)}
+                placeholder="essay.md, notes.txt, etc."
+                autoFocus
+                onKeyDown={e => {
+                  if (e.key === "Enter") createNewFile();
+                  if (e.key === "Escape") {
+                    setCreatingFile(false);
+                    setNewFileName("");
+                  }
+                }}
+              />
+            </div>
+            <button
+              className="btn-primary"
+              onClick={createNewFile}
+              disabled={creatingFile || !newFileName.trim()}
+            >
+              {creatingFile ? "Creating..." : "Create"}
+            </button>
+            <button className="btn-secondary" onClick={() => {
+              setCreatingFile(false);
+              setNewFileName("");
+            }}>
+              Cancel
+            </button>
+          </div>
+
+          <div className="workspace-upload-hint">
+            <p>Or <button className="text-link" onClick={() => fileInputRef.current?.click()}>upload files</button> from your computer</p>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="workspace-error">
+          <span>{error}</span>
+          <button onClick={() => setError("")}>Dismiss</button>
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        onChange={e => {
+          uploadFiles(e.target.files);
+          e.target.value = "";
+        }}
+        hidden
+      />
+
+      {loading ? (
+        <div className="workspace-loading">Loading files...</div>
+      ) : files.length === 0 ? (
+        <div className="workspace-empty">
+          <Icon name="book" size={28} />
+          <h3>No files yet</h3>
+          <p>Create a new file or upload one to start working.</p>
+          <button className="btn-primary" onClick={() => setCreatingFile(true)}>
+            <Icon name="plus" size={14} />
+            Create file
+          </button>
+          <button className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
+            <Icon name="upload" size={14} />
+            Upload
+          </button>
+        </div>
+      ) : (
+        <div className="workspace-grid">
+          <div className="workspace-files-list">
+            {files.map(file => (
+              <div
+                key={file.id}
+                className={`workspace-file-item ${selectedFile?.id === file.id ? "active" : ""}`}
+                onClick={() => openFile(file)}
+              >
+                <div className="file-item-header">
+                  <span className="file-name">{file.name}</span>
+                  <span className="file-size">{formatFileSize(file.size)}</span>
+                </div>
+                <div className="file-item-meta">
+                  <span className="file-date">Edited {formatDate(file.updated_at)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {selectedFile && (
+            <div className="workspace-editor">
+              <div className="editor-header">
+                <div>
+                  <h3>{selectedFile.name}</h3>
+                  <span className="editor-size">{formatFileSize(selectedFile.size)}</span>
+                </div>
+                <div className="editor-actions">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => deleteFile(selectedFile.id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                className="workspace-textarea"
+                value={selectedFile.content || ""}
+                onChange={e => setSelectedFile({ ...selectedFile, content: e.target.value })}
+                placeholder="Start typing..."
+              />
+
+              <div className="editor-footer">
+                <button
+                  className="btn-primary"
+                  onClick={() => saveFileContent(selectedFile.id, selectedFile.content)}
+                >
+                  Save changes
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => setSelectedFile(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// ============================================================
+// Chat thread — no avatars, speaker labels only
+// ============================================================
+function ChatTurn({ role, name, time, children }) {
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -1973,73 +2313,6 @@ function ChatShell({
               <span>Developer</span>
             </button>
           </div>
-          <label className="model-picker">
-            <span>Use model</span>
-            <select value={modelChoice} onChange={e => onModelChange?.(e.target.value)}>
-              {modelOptions.map(option => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-          <button className={`chat-iconbtn gpt ${apiKeyConfigured ? "connected" : ""}`} onClick={onConfigureKey} title="Connect GPT">
-            <Icon name="spark" size={14} />
-            <span>{apiKeyConfigured ? "GPT connected" : "Connect GPT"}</span>
-          </button>
-          <button className="chat-iconbtn voice" onClick={() => setVoiceOpen(true)} title="Open voice console">
-            <Icon name="mic" size={14} />
-            <span>Voice</span>
-          </button>
-          <div className="history-menu">
-            <button
-              className={`history-trigger ${historyOpen ? "open" : ""}`}
-              onClick={() => {
-                const next = !historyOpen;
-                setHistoryOpen(next);
-                if (next) onRefreshConversations?.();
-              }}
-            >
-              <span className="history-kicker">History</span>
-              <span className="history-title">
-                {activeConversation?.title || "Recent chats"}
-              </span>
-              <span className="history-chevron">⌄</span>
-            </button>
-
-            {historyOpen && (
-              <div className="history-popover">
-                <div className="history-popover-head">
-                  <span>Recent chats</span>
-                  <button onClick={() => onRefreshConversations?.()}>Refresh</button>
-                </div>
-
-                {recentConversations.length ? (
-                  <div className="history-list">
-                    {recentConversations.map(convo => (
-                      <button
-                        key={convo.id}
-                        className={`history-item ${convo.id === activeConversationId ? "active" : ""}`}
-                        onClick={() => {
-                          onLoadConversation?.(convo.id);
-                          setHistoryOpen(false);
-                        }}
-                      >
-                        <span className="history-item-title">
-                          {convo.title || "Untitled chat"}
-                        </span>
-                        <span className="history-item-date">
-                          {formatConversationDate(convo.created_at)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="history-empty">
-                    No saved chats yet.
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
 
           {!isEmpty && (
             <button className="chat-iconbtn" onClick={onNewChat} title="New chat">
@@ -2124,6 +2397,20 @@ function ChatShell({
               onVoiceClick={() => setVoiceOpen(true)}
               placeholder={isDeveloper ? "Reply, paste code, or describe the project..." : "Reply…"}
             />
+            <div className="chat-dock-controls">
+              <label className="model-picker-dock">
+                <span>Model</span>
+                <select value={modelChoice} onChange={e => onModelChange?.(e.target.value)}>
+                  {modelOptions.map(option => (
+                    <option key={option.id} value={option.id}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button className={`chat-dock-gpt ${apiKeyConfigured ? "connected" : ""}`} onClick={onConfigureKey} title="Connect GPT">
+                <Icon name="spark" size={13} />
+                <span>{apiKeyConfigured ? "Connected" : "Configure"}</span>
+              </button>
+            </div>
             <div className="chat-dock-meta">
               <span>Ant.AI can make mistakes. Confirm calendar changes before adding.</span>
               <button onClick={onNewChat}>New chat</button>
